@@ -110,6 +110,19 @@ def _record(seed=1, nav=1.0):
     }
 
 
+@pytest.mark.parametrize("reward", ["absent", None, "0.1"])
+def test_export_refuses_a_step_without_a_numeric_reward(reward, export_boundary):
+    created, spaces = export_boundary
+    record = _record()
+    if reward == "absent":
+        del record["reward"]
+    else:
+        record["reward"] = reward
+    with pytest.raises(ValueError, match="not a zero return"):
+        me.to_minari([record], "ns/id-v0", **spaces)
+    assert not created
+
+
 @pytest.mark.parametrize("seed", [None, True, 1.5, "1", -1, 2**64, float("nan")])
 def test_split_requires_exact_seed_identity(seed, export_boundary):
     created, spaces = export_boundary
