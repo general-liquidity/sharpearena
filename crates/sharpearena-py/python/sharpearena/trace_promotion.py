@@ -16,8 +16,11 @@ The pipeline is deliberately linear and every stage refuses to guess.
     non-object line, a non-``step`` record with an unexpected kind, a step key
     outside the writer's six, a step whose ordinal is out of sequence, a missing
     or non-finite reward, an absent decision, or a meta record that is absent,
-    duplicated, out of position, or missing a fingerprint input. Nothing is
-    defaulted, and every refusal carries a :class:`TraceDefect` reason.
+    duplicated, out of position, or missing a fingerprint input. The meta
+    record's ``schema_version`` must be ``sharpearena.trace/1.0.0`` or
+    ``sharpearena.trace/1.1.0``, and a 1.1.0 trace must carry a valid
+    ``episode_identity`` block. Nothing is defaulted, and every refusal carries
+    a :class:`TraceDefect` reason.
 
 ``compute_trace_fingerprint``
     Six lineage components: environment, model, scaffold, contract, data and the
@@ -61,6 +64,9 @@ from enum import Enum
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional, Sequence
+
+from .trace import SCHEMA_VERSION_1_1, SUPPORTED_SCHEMA_VERSIONS
+from .trace_identity import EpisodeIdentityError, validate_episode_identity
 
 PROMOTION_SCHEMA_VERSION = "sharpearena.promotion/2.0.0"
 SILVER_EVIDENCE_CLASS = "promotion_silver_candidate"
@@ -123,6 +129,9 @@ class TraceDefect(str, Enum):
     INVALID_META_FIELD = "invalid_meta_field"
     STEP_COUNT_MISMATCH = "step_count_mismatch"
     INVALID_SCENARIO_SEEDS = "invalid_scenario_seeds"
+    UNSUPPORTED_SCHEMA_VERSION = "unsupported_schema_version"
+    MISSING_EPISODE_IDENTITY = "missing_episode_identity"
+    INVALID_EPISODE_IDENTITY = "invalid_episode_identity"
 
 
 class TraceIntegrityError(ValueError):
@@ -368,7 +377,9 @@ def load_trace_strict(path: str | Path) -> StrictTrace:
     strict JSON: a duplicate key, or ``NaN`` or ``Infinity`` anywhere in a
     record, is refused, not only in ``reward``. A step record may carry only
     the keys in :data:`STEP_RECORD_KEYS`. The meta record stays open, because
-    ``finalize(meta_extra=...)`` is where producers add lineage fields.
+    ``finalize(meta_extra=...)`` is where producers add lineage fields. Both
+    supported schemas are read; a 1.1.0 trace's ``episode_identity`` is checked
+    by :func:`sharpearena.trace_identity.validate_episode_identity`.
     """
 
     path = Path(path)
@@ -425,6 +436,25 @@ def load_trace_strict(path: str | Path) -> StrictTrace:
             f"{path}: meta.{name} must be a non-empty string",
             TraceDefect.INVALID_META_FIELD,
         )
+    schema = meta["schema_version"]
+    _require(
+        schema in SUPPORTED_SCHEMA_VERSIONS,
+        f"{path}: meta.schema_version {schema!r} is not one of "
+        f"{list(SUPPORTED_SCHEMA_VERSIONS)}",
+        TraceDefect.UNSUPPORTED_SCHEMA_VERSION,
+    )
+    if schema == SCHEMA_VERSION_1_1:
+        _require(
+            "episode_identity" in meta,
+            f"{path}: a {SCHEMA_VERSION_1_1} trace must carry meta.episode_identity",
+            TraceDefect.MISSING_EPISODE_IDENTITY,
+        )
+        try:
+            validate_episode_identity(meta["episode_identity"])
+        except EpisodeIdentityError as error:
+            raise TraceIntegrityError(
+                f"{path}: {error}", TraceDefect.INVALID_EPISODE_IDENTITY
+            ) from error
     _require(
         meta["n_steps"] == len(steps),
         f"{path}: meta.n_steps is {meta['n_steps']} but {len(steps)} step records were read",
