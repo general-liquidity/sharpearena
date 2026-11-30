@@ -23,6 +23,22 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   without `--locked`, compiled `sharpearena` 0.32.0 from the tagged tree, and
   the sdist ships a lockfile at 0.32.0.
 
+### Changed
+
+- py, breaking: `trace_to_returns` no longer reads a missing reward as `0.0`.
+  A step record whose `reward` is absent, `null`, or not a JSON number (a
+  string, a boolean) now raises `RewardUnavailableError`, which lists every gap
+  as a `MissingReward` with its record position, `step` and
+  `RewardMissingReason`. Up to 0.32.0 such a step entered the return series as
+  a flat bar, and a string such as `"0.1"` was coerced to a number. The new
+  `trace_rewards` returns the per-step rewards with each gap kept as a
+  `MissingReward`. A caller that wants the old series must now choose the fill
+  itself: `[r if isinstance(r, float) else 0.0 for r in trace_rewards(records)]`.
+  `minari_export.to_minari` and `to_minari_train_test` refuse such a step for
+  the same reason instead of exporting a zero reward. Numeric rewards, NaN
+  included, pass through unchanged. `load_trace` still skips malformed lines.
+  (SE-09 decision 9)
+
 ### Security
 
 - deps: `Cargo.lock` takes `curve25519-dalek` 5.1.0 for RUSTSEC-2026-0620.
