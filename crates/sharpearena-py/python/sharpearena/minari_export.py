@@ -56,7 +56,7 @@ from typing import Any, Optional, Sequence, Union
 import numpy as np
 
 from ._seed_bands import EVAL_SEED_BASE
-from .trace import _is_leaky, load_trace
+from .trace import _is_leaky, load_trace, trace_to_returns
 
 try:  # pragma: no cover - exercised only when minari is installed
     import minari  # noqa: F401
@@ -335,6 +335,8 @@ def to_minari(
         remain in Minari's store and is not reported as a successful export. Missing seed
         identity is allowed for a standalone export, but supplied seeds must be exact
         unsigned 64-bit integers. Train/test export requires identities on every step.
+        A step with no numeric ``reward`` raises
+        :class:`~sharpearena.trace.RewardUnavailableError` instead of exporting ``0.0``.
     """
     _require_minari()
 
@@ -353,7 +355,9 @@ def to_minari(
         actions = [
             _coerce_action(r.get("decision"), action_space, action_fn) for r in ep
         ]
-        rewards = [float(r.get("reward", 0.0)) for r in ep]
+        # Refuses a step with no numeric reward (RewardUnavailableError); a gap is
+        # never exported as a zero reward.
+        rewards = trace_to_returns(ep)
 
         obs_samples = [r.get("observation") for r in ep]
         term = _episode_terminated(ep, terminated)
