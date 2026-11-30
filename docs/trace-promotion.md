@@ -101,8 +101,20 @@ or an overflowing literal such as `1e400` anywhere in a record, and a step recor
 key outside `STEP_RECORD_KEYS`. Each `TraceIntegrityError` it raises carries a
 `reason` from `TraceDefect`, so a caller can branch on the defect instead of the
 message. The meta record accepts extra lineage keys, and a `"\r\n"` terminator
-is read like `"
-"`.
+is read like `"\n"`.
+
+The strict reader accepts trace schemas `sharpearena.trace/1.0.0` and
+`sharpearena.trace/1.1.0` and refuses any other `schema_version`. A writer opts
+into 1.1.0 by passing `episode_identity=` to `RolloutTraceWriter`; without it the
+writer still emits 1.0.0, byte for byte as before. In a 1.1.0 trace the meta record
+carries an `episode_identity` object with the fields listed in
+`sharpearena.trace_identity.DECLARED_FIELDS` plus `arena_version` and `spec_hash`,
+which the writer fills from the installed package. The writer validates the block
+before it records a step, and `load_trace_strict` validates it again on read,
+refusing a missing block with `missing_episode_identity` and a malformed one with
+`invalid_episode_identity`. The checks cover shape and the consistency rules that
+need no replay. A 1.0.0 trace that carries its own `episode_identity` through
+`meta_extra` is read as before.
 
 ## V1 migration and limits
 
