@@ -27,7 +27,11 @@ try:
     from sharpearena.trace import (
         SCHEMA_VERSION,
         RolloutTraceWriter,
+        MissingReward,
+        RewardMissingReason,
+        RewardUnavailableError,
         load_trace,
+        trace_rewards,
         trace_to_returns,
     )
     from sharpearena.metrics import RunMetrics, cost_adjusted_score
@@ -54,6 +58,10 @@ except Exception:  # noqa: BLE001 - binding not built; fall back to standalone m
     RolloutTraceWriter = _trace.RolloutTraceWriter
     load_trace = _trace.load_trace
     trace_to_returns = _trace.trace_to_returns
+    trace_rewards = _trace.trace_rewards
+    MissingReward = _trace.MissingReward
+    RewardMissingReason = _trace.RewardMissingReason
+    RewardUnavailableError = _trace.RewardUnavailableError
     RunMetrics = _metrics.RunMetrics
     cost_adjusted_score = _metrics.cost_adjusted_score
 
@@ -148,13 +156,45 @@ def test_writer_rejects_raw_env_handle(tmp_path):
     writer.close()
 
 
-def test_trace_to_returns_tolerates_missing_reward():
+def test_a_missing_reward_is_typed_never_zero():
     records = [
         {"kind": "step", "step": 0, "reward": 0.1},
-        {"kind": "step", "step": 1},  # missing reward → 0.0, must not cascade
+        {"kind": "step", "step": 1},
         {"kind": "step", "step": 2, "reward": -0.05},
+        {"kind": "step", "step": 3, "reward": None},
+        {"kind": "step", "step": 4, "reward": "0.2"},
+        {"kind": "step", "step": 5, "reward": True},
+        {"kind": "meta", "schema_version": "x"},
     ]
-    assert trace_to_returns(records) == pytest.approx([0.1, 0.0, -0.05])
+    rewards = trace_rewards(records)
+    assert rewards[0] == pytest.approx(0.1) and rewards[2] == pytest.approx(-0.05)
+    assert rewards[1] == MissingReward(1, 1, RewardMissingReason.ABSENT)
+    assert rewards[3] == MissingReward(3, 3, RewardMissingReason.ABSENT)
+    assert rewards[4] == MissingReward(4, 4, RewardMissingReason.NOT_A_NUMBER)
+    assert rewards[5] == MissingReward(5, 5, RewardMissingReason.NOT_A_NUMBER)
+    assert len(rewards) == 6
+    assert 0.0 not in rewards
+
+    with pytest.raises(RewardUnavailableError, match="not a zero return") as caught:
+        trace_to_returns(records)
+    assert [gap.position for gap in caught.value.missing] == [1, 3, 4, 5]
+
+
+def test_numeric_rewards_still_reconstruct_the_series():
+    records = [
+        {"kind": "step", "step": 0, "reward": 1},
+        {"kind": "step", "step": 1, "reward": np.float32(0.5)},
+        {"kind": "step", "step": 2, "reward": float("nan")},
+    ]
+    out = trace_to_returns(records)
+    assert out[:2] == pytest.approx([1.0, 0.5]) and np.isnan(out[2])
+    assert all(isinstance(r, float) for r in out)
+
+
+def test_the_documented_migration_fill_is_explicit():
+    records = [{"kind": "step", "step": 0, "reward": 0.1}, {"kind": "step", "step": 1}]
+    filled = [r if isinstance(r, float) else 0.0 for r in trace_rewards(records)]
+    assert filled == pytest.approx([0.1, 0.0])
 
 
 def test_load_trace_skips_malformed_lines(tmp_path):
