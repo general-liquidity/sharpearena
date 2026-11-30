@@ -146,6 +146,16 @@ def test_a_non_finite_reward_is_still_refused(tmp_path):
     assert _strict_bytes(tmp_path / "nan.jsonl", data) is TraceDefect.NON_FINITE_NUMBER
 
 
+def test_an_integer_reward_outside_float_range_is_refused(tmp_path):
+    steps = [_step(index) for index in range(3)]
+    steps[1]["reward"] = 10**400
+    path = _write(tmp_path / "reward-range.jsonl", steps)
+
+    with pytest.raises(TraceIntegrityError, match="reward must be finite") as caught:
+        load_trace_strict(path)
+    assert caught.value.reason is TraceDefect.NON_FINITE_REWARD
+
+
 @pytest.mark.parametrize("record", ["step", "meta", "nested"])
 def test_a_duplicate_key_is_refused(tmp_path, record):
     data = _clean_bytes(tmp_path)

@@ -299,8 +299,14 @@ def _validate_step(
         f"{where}: reward must be a number; a missing reward is not zero",
         TraceDefect.INVALID_REWARD,
     )
+    try:
+        reward_float = float(reward)
+    except OverflowError as error:
+        raise TraceIntegrityError(
+            f"{where}: reward must be finite", TraceDefect.NON_FINITE_REWARD
+        ) from error
     _require(
-        math.isfinite(float(reward)),
+        math.isfinite(reward_float),
         f"{where}: reward must be finite",
         TraceDefect.NON_FINITE_REWARD,
     )
@@ -318,7 +324,7 @@ def _validate_step(
         "step": ordinal,
         "observation": record["observation"],
         "decision": record["decision"],
-        "reward": float(reward),
+        "reward": reward_float,
         "info": info,
     }
 
