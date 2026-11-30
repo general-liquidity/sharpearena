@@ -211,6 +211,21 @@ def test_load_trace_skips_malformed_lines(tmp_path):
     assert meta["schema_version"] == "x"
 
 
+def test_writer_emits_lf_on_every_platform(tmp_path):
+    # On Windows, text mode translates "\n" to "\r\n" unless the writer pins
+    # newline="\n". The same run must produce the same bytes on every OS.
+    path = tmp_path / "lf.jsonl"
+    with RolloutTraceWriter(str(path), config={"os": os.name}) as writer:
+        writer.record_step(
+            step=0, observation={"close": 1.0}, decision="hold", reward=0.0
+        )
+        writer.finalize()
+    data = path.read_bytes()
+    assert b"\r" not in data
+    assert data.endswith(b"\n")
+    assert data.count(b"\n") == 2
+
+
 # --- run-metrics (no binding required) ---------------------------------------
 
 

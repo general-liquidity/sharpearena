@@ -22,6 +22,14 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   published 0.32.0 wheels and sdist are unaffected: the release workflow builds
   without `--locked`, compiled `sharpearena` 0.32.0 from the tagged tree, and
   the sdist ships a lockfile at 0.32.0.
+- py: `RolloutTraceWriter` writes `"\n"` line endings on every platform. It
+  opened its file in text mode without a `newline` argument, so on Windows
+  every record ended in `"\r\n"` and the same run produced different bytes,
+  and a different `source_sha256`, per operating system (SE-09 decision 9).
+  `scripts/check-installed-wheel.py` now writes a trace from the installed
+  wheel and refuses a carriage return; CI runs it on windows-latest. Traces
+  already written with `"\r\n"` stay readable by `load_trace` and
+  `load_trace_strict`.
 
 ### Changed
 

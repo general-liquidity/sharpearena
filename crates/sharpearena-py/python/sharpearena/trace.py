@@ -108,7 +108,13 @@ class RolloutTraceWriter:
         self._n_trials = int(n_trials)
         self._records: list[dict] = []
         self._seeds: set[int] = set()
-        self._fh = open(path, "w", encoding="utf-8") if path is not None else None
+        # newline="\n": text mode on Windows would otherwise translate every "\n"
+        # into "\r\n", so the same run wrote different bytes per platform.
+        self._fh = (
+            open(path, "w", encoding="utf-8", newline="\n")
+            if path is not None
+            else None
+        )
 
     # -- recording ---------------------------------------------------------
 
