@@ -22,6 +22,17 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   published 0.32.0 wheels and sdist are unaffected: the release workflow builds
   without `--locked`, compiled `sharpearena` 0.32.0 from the tagged tree, and
   the sdist ships a lockfile at 0.32.0.
+- py: `load_trace_strict` closes four gaps SharpeVal found at its own import
+  boundary (SE-09 decision 9). It refuses `NaN`, `Infinity`, `-Infinity` and
+  overflowing literals such as `1e400` anywhere in a record, where it used to
+  check only `reward`; a duplicate JSON key at any depth, where the last value
+  used to win; a step record key outside the writer's six (`STEP_RECORD_KEYS`);
+  and a file whose last line has no terminator, which marks a cut-off write.
+  A carriage return other than a `"\r\n"` terminator and a file that is not
+  UTF-8 are refused too. Every refusal now carries a typed
+  `TraceIntegrityError.reason` from the new `TraceDefect` enum; messages are
+  unchanged. Meta records stay open to `meta_extra` keys, and `"\r\n"`
+  terminators are still read.
 
 ## [0.32.0] - 2026-11-12
 
