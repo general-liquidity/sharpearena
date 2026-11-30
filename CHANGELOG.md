@@ -23,6 +23,12 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   without `--locked`, compiled `sharpearena` 0.32.0 from the tagged tree, and
   the sdist ships a lockfile at 0.32.0.
 
+### Security
+
+- deps: `Cargo.lock` takes `curve25519-dalek` 5.1.0 for RUSTSEC-2026-0620.
+  It reaches the workspace only through the `sharpebench-attest` dev-dependency,
+  so no published artifact links it.
+
 ## [0.32.0] - 2026-11-12
 
 ### Fixed
