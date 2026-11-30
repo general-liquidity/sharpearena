@@ -15,6 +15,7 @@ from sharpearena.trace_promotion import (
     OperatorDecision,
     PromotionError,
     SilverStore,
+    TraceDefect,
     TraceIntegrityError,
     blocking_failures,
     build_silver_candidate,
@@ -97,6 +98,125 @@ def test_a_missing_reward_is_not_read_as_zero(tmp_path):
     assert load_trace(path.as_posix())[0][2].get("reward") is None
     with pytest.raises(TraceIntegrityError, match="a missing reward is not zero"):
         load_trace_strict(path)
+
+
+def _strict_bytes(path, data):
+    path.write_bytes(data)
+    with pytest.raises(TraceIntegrityError) as caught:
+        load_trace_strict(path)
+    return caught.value.reason
+
+
+def _clean_bytes(tmp_path):
+    return _clean_trace(tmp_path).read_bytes().replace(b"\r\n", b"\n")
+
+
+@pytest.mark.parametrize(
+    "literal", ["NaN", "Infinity", "-Infinity", "1e400", "-1e400"]
+)
+@pytest.mark.parametrize(
+    "where",
+    [
+        "observation",
+        "decision",
+        "info",
+        "meta",
+    ],
+)
+def test_a_non_finite_number_outside_reward_is_refused(tmp_path, where, literal):
+    steps = [_step(index) for index in range(3)]
+    meta_overrides = {}
+    if where == "observation":
+        steps[1]["observation"] = {"close": "__PLANT__"}
+    elif where == "decision":
+        steps[1]["decision"] = {"orders": [], "confidence": "__PLANT__"}
+    elif where == "info":
+        steps[1]["info"] = {"scenario_seed": 7, "nav": "__PLANT__"}
+    else:
+        meta_overrides = {"config": {"fee_bps": "__PLANT__"}}
+    path = _write(tmp_path / "planted.jsonl", steps, meta_overrides)
+    data = path.read_bytes().replace(b'"__PLANT__"', literal.encode())
+
+    assert _strict_bytes(path, data) is TraceDefect.NON_FINITE_NUMBER
+
+
+def test_a_non_finite_reward_is_still_refused(tmp_path):
+    data = _clean_bytes(tmp_path).replace(b'"reward": 0.02', b'"reward": NaN', 1)
+    assert b"NaN" in data
+    assert _strict_bytes(tmp_path / "nan.jsonl", data) is TraceDefect.NON_FINITE_NUMBER
+
+
+@pytest.mark.parametrize("record", ["step", "meta", "nested"])
+def test_a_duplicate_key_is_refused(tmp_path, record):
+    data = _clean_bytes(tmp_path)
+    if record == "step":
+        data = data.replace(b'"reward": 0.01', b'"reward": 0.01, "reward": 0.5', 1)
+    elif record == "meta":
+        data = data.replace(
+            b'"model_digest": "sha256:model"',
+            b'"model_digest": "sha256:model", "model_digest": "sha256:other"',
+        )
+    else:
+        data = data.replace(b'{"close": 100.0', b'{"close": 100.0, "close": 1.0', 1)
+    assert _strict_bytes(tmp_path / "dup.jsonl", data) is TraceDefect.DUPLICATE_KEY
+
+
+def test_an_unknown_step_key_is_refused(tmp_path):
+    steps = [_step(index) for index in range(3)]
+    steps[1]["future_close"] = 101.0
+    path = _write(tmp_path / "unknown.jsonl", steps)
+    with pytest.raises(TraceIntegrityError, match="unknown keys") as caught:
+        load_trace_strict(path)
+    assert caught.value.reason is TraceDefect.UNKNOWN_KEY
+
+
+def test_extra_meta_keys_stay_admitted(tmp_path):
+    path = _write(
+        tmp_path / "lineage.jsonl",
+        [_step(index) for index in range(3)],
+        {"producer_notes": "kept"},
+    )
+    assert load_trace_strict(path).meta["producer_notes"] == "kept"
+
+
+def test_a_missing_final_newline_is_refused(tmp_path):
+    data = _clean_bytes(tmp_path)
+    assert data.endswith(b"\n")
+    assert (
+        _strict_bytes(tmp_path / "cut.jsonl", data[:-1])
+        is TraceDefect.UNTERMINATED_FINAL_LINE
+    )
+
+
+def test_crlf_terminators_are_still_read(tmp_path):
+    data = _clean_bytes(tmp_path).replace(b"\n", b"\r\n")
+    path = tmp_path / "crlf.jsonl"
+    path.write_bytes(data)
+    assert len(load_trace_strict(path).steps) == 6
+    assert (
+        _strict_bytes(tmp_path / "cr.jsonl", data.replace(b",", b",\r", 1))
+        is TraceDefect.STRAY_CARRIAGE_RETURN
+    )
+
+
+def test_a_trace_that_is_not_utf8_is_refused_with_a_reason(tmp_path):
+    data = _clean_bytes(tmp_path).replace(b"sha256:model", b"sha256:\xffodel")
+    assert _strict_bytes(tmp_path / "bytes.jsonl", data) is TraceDefect.INVALID_UTF8
+
+
+def test_existing_refusals_carry_their_reasons(tmp_path):
+    steps = [_step(index) for index in range(4)]
+    del steps[2]["reward"]
+    path = _write(tmp_path / "noreward.jsonl", steps)
+    with pytest.raises(TraceIntegrityError) as caught:
+        load_trace_strict(path)
+    assert caught.value.reason is TraceDefect.MISSING_REWARD
+    assert {defect.value for defect in TraceDefect} >= {
+        "non_finite_number",
+        "duplicate_key",
+        "unknown_key",
+        "unterminated_final_line",
+    }
 
 
 def test_out_of_sequence_steps_are_refused(tmp_path):
