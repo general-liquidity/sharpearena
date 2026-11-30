@@ -220,7 +220,7 @@
     }
   ],
   "digest_convention": "sha256 over file bytes with CRLF collapsed to LF; files containing a NUL byte are hashed verbatim",
-  "generated_at_head": "c156d3b41451ac65f3c20905bf3c502d41904801",
+  "generated_at_head": "6a895b06a29283e518a6cbe49b7fd0fd72cd307c",
   "generated_at_head_dirty": false,
   "model_artifact_scope": [
     "paper/evidence/model-artifacts/*.json"
@@ -586,11 +586,15 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/trace.py",
-      "sha256": "40d473895fa731df3ce5a92110a6ff946847c5cb423473f5b90d05541b414003"
+      "sha256": "9afdd2e30b8e3458b51d8bb4e015193c6b508f9b32fdc6c96dcb3ddead275c9a"
+    },
+    {
+      "path": "crates/sharpearena-py/python/sharpearena/trace_identity.py",
+      "sha256": "512041841df98f19025ecf4299f0b36aeab3479aacf7f3593b30a19dd4512730"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/trace_promotion.py",
-      "sha256": "cdb3fa4930636babafcb74c4a89b916a262b7adc31eac1de5df963108c24c825"
+      "sha256": "ff7c179ac1122c79fc0fc871ed0d093f6f1b42fb0cc3b532acdfb1e665aca88c"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/vector.py",
@@ -1062,6 +1066,6 @@
     "paper/refs.bib"
   ],
   "source_snapshot_scope_note": "Globs are expanded from the repository root; any path with a component in source_snapshot_excludes is skipped, so build outputs and virtual environments are not part of the source snapshot.",
-  "source_snapshot_sha256": "79352923fe8d9c06eef0fe2fc9a1d9ab857771a3f3a60c7c35630681ad73e87b",
+  "source_snapshot_sha256": "10528878385cff41173fa3a897ec640631d2c6333f993c9a193b3ccbdbcc9904",
   "validator": "paper/src/check-provenance.py"
 }
