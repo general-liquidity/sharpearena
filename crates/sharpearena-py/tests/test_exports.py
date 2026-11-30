@@ -66,6 +66,11 @@ NEWLY_EXPORTED = [
     "prepare_forward_window_commitment",
     "forward_reveal_intake",
     "SUPPLIED_RETURNS_INTAKE_FLAG",
+    # typed missing reward in the trace reader
+    "trace_rewards",
+    "MissingReward",
+    "RewardMissingReason",
+    "RewardUnavailableError",
 ]
 
 

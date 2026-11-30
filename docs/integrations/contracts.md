@@ -159,14 +159,14 @@ enforces.
 
 | Clause | Owner |
 |---|---|
-| Ordered observations, actions, rewards, done flags | `trace.RolloutTraceWriter`, `load_trace`, `trace_to_returns` |
+| Ordered observations, actions, rewards, done flags | `trace.RolloutTraceWriter`, `load_trace`, `trace_rewards`, `trace_to_returns` |
 | Episode and agent identity | `trace` meta records, `pettingzoo_env` agent ids |
 | Process events | `event_contract`, `episode_outcomes.is_process_block` |
 | Task configuration and terminal outcome | `trace` meta, `edge_manifest.EdgeManifest` |
 | Attempt ledger with duration and token accounting | `bench_bridge`, which refuses a journal that disagrees with itself |
 | Unknown usage stays unknown | `bench_bridge` duration sources `unavailable` and `mixed` |
 | No private chain of thought required | `decision_parser` reads the structured decision only |
-| Raw returns kept for the existing scorer | `trace_to_returns` into `kernel_score` |
+| Raw returns kept for the existing scorer | `trace_to_returns` into `kernel_score`; a step without a numeric reward raises `RewardUnavailableError` and is never scored as 0.0 |
 
 Added here: `contracts.AttemptCounts`. `bench_bridge` counts attempts for the local
 model field, but nothing let an RL or harness adapter state expected, attempted,

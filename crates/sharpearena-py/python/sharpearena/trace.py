@@ -14,14 +14,19 @@ caller-supplied per-step records and **rejects** a raw dataset / env handle (any
 exposes a ``reset``/``step`` market surface or is a known dataset type); a leaked series
 would let an offline re-scorer peek ahead and silently inflate the score.
 
-Robustness follows the ``rlm`` rule: a missing field contributes zero and never cascades —
-a malformed line is skipped on load, a missing reward reads as ``0.0``.
+:func:`load_trace` stays permissive about lines: a malformed or blank line is skipped so a
+half-written trace can still be inspected. Rewards are not defaulted. :func:`trace_rewards`
+returns a :class:`MissingReward` where a step has no usable reward, and
+:func:`trace_to_returns` refuses such a trace with :class:`RewardUnavailableError` rather
+than reading the gap as ``0.0``, which would score a bar that was never observed as flat.
 """
 
 from __future__ import annotations
 
 import json
-from typing import Any, Optional, Sequence
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any, Optional, Sequence, Union
 
 import numpy as np
 
@@ -216,25 +221,102 @@ def load_trace(path: str) -> tuple[list[dict], dict]:
     return records, meta
 
 
-def trace_to_returns(records: Sequence[dict]) -> list[float]:
-    """Reconstruct the realized per-bar return series from step records (in recorded order).
+class RewardMissingReason(str, Enum):
+    """Why a step record has no usable reward. The value is the stable machine name."""
 
-    A record missing ``reward`` contributes ``0.0`` rather than cascading a failure.
+    #: The record has no ``reward`` key, or its value is ``null``.
+    ABSENT = "absent"
+    #: The value is not a JSON number: a string, a boolean, an array or an object.
+    NOT_A_NUMBER = "not_a_number"
+
+
+@dataclass(frozen=True)
+class MissingReward:
+    """The reward slot of a step record that carries no usable reward.
+
+    ``position`` is the record's 0-based index among the step records passed in;
+    ``step`` is the record's own ``step`` field, or ``None`` when it has none.
     """
-    out: list[float] = []
+
+    position: int
+    step: Any
+    reason: RewardMissingReason
+
+
+class RewardUnavailableError(ValueError):
+    """A return series was requested from step records that lack a reward.
+
+    ``missing`` lists every gap, in record order, so a caller can report all of
+    them at once or decide explicitly what to put in their place.
+    """
+
+    def __init__(self, missing: Sequence[MissingReward]) -> None:
+        self.missing = tuple(missing)
+        shown = ", ".join(
+            f"record {gap.position} (step {gap.step!r}): {gap.reason.value}"
+            for gap in self.missing[:5]
+        )
+        more = f" and {len(self.missing) - 5} more" if len(self.missing) > 5 else ""
+        super().__init__(
+            f"{len(self.missing)} step record(s) have no usable reward: {shown}{more}; "
+            "a missing reward is not a zero return"
+        )
+
+
+def _is_number(value: Any) -> bool:
+    if isinstance(value, (bool, np.bool_)):
+        return False
+    return isinstance(value, (int, float, np.integer, np.floating))
+
+
+def trace_rewards(records: Sequence[dict]) -> list[Union[float, MissingReward]]:
+    """The per-step rewards in recorded order, with each gap kept as a :class:`MissingReward`.
+
+    Meta records and non-dict entries are skipped. A number is returned as ``float``,
+    including a non-finite one; the scorer and the promotion checks own that refusal.
+    Nothing is substituted for a gap.
+    """
+    out: list[Union[float, MissingReward]] = []
+    position = 0
     for rec in records:
         if not isinstance(rec, dict) or rec.get("kind") == _META:
             continue
-        try:
-            out.append(float(rec.get("reward", 0.0)))
-        except (TypeError, ValueError):
-            out.append(0.0)
+        value = rec.get("reward")
+        if value is None:
+            out.append(MissingReward(position, rec.get("step"), RewardMissingReason.ABSENT))
+        elif _is_number(value):
+            out.append(float(value))
+        else:
+            out.append(
+                MissingReward(position, rec.get("step"), RewardMissingReason.NOT_A_NUMBER)
+            )
+        position += 1
     return out
+
+
+def trace_to_returns(records: Sequence[dict]) -> list[float]:
+    """Reconstruct the realized per-bar return series from step records (in recorded order).
+
+    Raises :class:`RewardUnavailableError` when any step record lacks a numeric reward.
+    Up to 0.32.0 such a record contributed ``0.0``. A caller that needs the old series
+    must now choose the fill itself, from :func:`trace_rewards`::
+
+        [r if isinstance(r, float) else 0.0 for r in trace_rewards(records)]
+    """
+    rewards = trace_rewards(records)
+    missing = [r for r in rewards if isinstance(r, MissingReward)]
+    if missing:
+        raise RewardUnavailableError(missing)
+    return [r for r in rewards if isinstance(r, float)]
 
 
 __all__ = [
     "SCHEMA_VERSION",
+    "MissingReward",
+    "RewardMissingReason",
+    "RewardUnavailableError",
     "RolloutTraceWriter",
     "load_trace",
+    "trace_rewards",
     "trace_to_returns",
 ]

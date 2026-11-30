@@ -1,9 +1,9 @@
 """Strict promotion of a recorded rollout trace into an offline regression case.
 
 :mod:`sharpearena.trace` is a permissive reader on purpose: it skips a malformed
-line and reads a missing reward as ``0.0`` so a half-written trace can still be
-eyeballed. That behaviour is correct for exploration and disqualifying for
-promotion, because a case frozen from a partially-read trace asserts something
+line so a half-written trace can still be eyeballed, and it reports a missing
+reward as a typed gap rather than refusing the file. That behaviour is correct
+for exploration and disqualifying for promotion, because a case frozen from a partially-read trace asserts something
 about a run that never happened. This module adds a strict path beside it and
 does not change it.
 

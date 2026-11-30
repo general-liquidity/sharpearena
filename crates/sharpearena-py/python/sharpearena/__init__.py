@@ -390,7 +390,16 @@ from .strategy_generation import (
     parse_generated_pool,
     strategy_decision,
 )
-from .trace import SCHEMA_VERSION, RolloutTraceWriter, load_trace, trace_to_returns
+from .trace import (
+    SCHEMA_VERSION,
+    MissingReward,
+    RewardMissingReason,
+    RewardUnavailableError,
+    RolloutTraceWriter,
+    load_trace,
+    trace_rewards,
+    trace_to_returns,
+)
 from .vector import SharpeArenaVectorEnv
 from .verifiers_env import (
     VERIFIED_VERIFIERS_VERSION,
@@ -535,6 +544,10 @@ __all__ = [
     "RolloutTraceWriter",
     "load_trace",
     "trace_to_returns",
+    "trace_rewards",
+    "MissingReward",
+    "RewardMissingReason",
+    "RewardUnavailableError",
     "RunMetrics",
     "cost_adjusted_score",
     "check_env",
