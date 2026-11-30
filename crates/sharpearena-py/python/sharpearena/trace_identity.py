@@ -17,8 +17,8 @@ does not replay the episode.
 
 from __future__ import annotations
 
-import math
 import re
+from copy import deepcopy
 from enum import Enum
 from typing import Any, Mapping, Optional
 
@@ -155,10 +155,10 @@ def validate_episode_identity(block: Any) -> dict:
     """Check a complete 1.1.0 ``episode_identity`` block and return a plain copy.
 
     Raises :class:`EpisodeIdentityError` naming the first defect. The consistency
-    rules are the ones that need no replay: a scalar env has no lane, cap or
-    autoreset; a vector lane has all three set; ``engine_bar_return`` admits no
-    wrapper; the symbol list matches ``dataset.n_symbols`` without repeats; and the
-    window lies inside the dataset.
+    rules cover the declared environment kind, lane, cap and autoreset. They also
+    require no wrappers for ``engine_bar_return``, distinct symbols matching
+    ``dataset.n_symbols`` and a window inside the dataset. The returned copy owns
+    the nested data so later changes to the declaration cannot change the identity.
     """
 
     o = _object(block, "", IDENTITY_KEYS)
@@ -186,11 +186,12 @@ def validate_episode_identity(block: Any) -> dict:
     weight = o["max_weight"]
     if isinstance(weight, bool) or not isinstance(weight, (int, float)):
         raise _fail(IdentityDefect.WRONG_TYPE, "max_weight", "must be a number")
-    if not (math.isfinite(weight) and 0 < weight <= 1):
+    if not 0 < weight <= 1:
         raise _fail(IdentityDefect.OUT_OF_RANGE, "max_weight", "must lie in (0, 1]")
     if not isinstance(o["allow_short"], bool):
         raise _fail(IdentityDefect.WRONG_TYPE, "allow_short", "must be a boolean")
-    if not isinstance(o["env_kwargs"], Mapping):
+    env_kwargs = o["env_kwargs"]
+    if not isinstance(env_kwargs, Mapping):
         raise _fail(IdentityDefect.WRONG_TYPE, "env_kwargs", "must be an object")
     cap = _count(o["episode_cap"], "episode_cap", nullable=True)
     reset = _object(o["autoreset"], "autoreset", frozenset({"mode", "scenarios"}))
@@ -234,7 +235,15 @@ def validate_episode_identity(block: Any) -> dict:
         raise inconsistent("symbols", "must list dataset.n_symbols distinct symbols")
     if not (start < end <= n_bars):
         raise inconsistent("dataset", "window must satisfy start < end <= n_bars")
-    return dict(o)
+    return {
+        **o,
+        "native_seeds": dict(seeds),
+        "dataset": dict(dataset),
+        "symbols": list(symbols),
+        "env_kwargs": deepcopy(dict(env_kwargs)),
+        "autoreset": dict(reset),
+        "wrapper_stack": list(wrappers),
+    }
 
 
 def complete_episode_identity(

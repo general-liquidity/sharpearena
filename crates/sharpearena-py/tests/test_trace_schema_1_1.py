@@ -140,6 +140,7 @@ def test_identity_opts_into_1_1_and_reads_back(tmp_path, declared):
         (lambda b: b.update(reset_seed=-1), IdentityDefect.OUT_OF_RANGE, "reset_seed"),
         (lambda b: b.update(reset_seed=True), IdentityDefect.WRONG_TYPE, "reset_seed"),
         (lambda b: b.update(max_weight=1.5), IdentityDefect.OUT_OF_RANGE, "max_weight"),
+        (lambda b: b.update(max_weight=10**400), IdentityDefect.OUT_OF_RANGE, "max_weight"),
         (lambda b: b.update(max_weight=float("nan")), IdentityDefect.OUT_OF_RANGE, "max_weight"),
         (lambda b: b.update(lane=0), IdentityDefect.INCONSISTENT, "lane"),
         (lambda b: b.update(symbols=["AAA"]), IdentityDefect.INCONSISTENT, "symbols"),
@@ -163,6 +164,23 @@ def test_writer_refuses_a_malformed_identity_before_recording(tmp_path, mutate, 
 def test_a_matching_declared_writer_field_is_accepted():
     declared = _declared(arena_version=sharpearena.__version__, spec_hash=EXPECTED_SPEC_HASH)
     RolloutTraceWriter(None, episode_identity=declared)
+
+
+def test_writer_freezes_the_validated_identity(tmp_path):
+    path = tmp_path / "snapshot.jsonl"
+    declared = _declared(env_kwargs={"custom": ["original"]})
+    with RolloutTraceWriter(str(path), episode_identity=declared) as writer:
+        declared["dataset"]["window_end"] = 41
+        declared["symbols"].append("CCC")
+        declared["env_kwargs"]["custom"].append("changed")
+        _record(writer)
+        result = writer.finalize(dict(LINEAGE))
+
+    recorded = load_trace_strict(path).meta["episode_identity"]
+    assert recorded["dataset"]["window_end"] == 40
+    assert recorded["symbols"] == ["AAA", "BBB"]
+    assert recorded["env_kwargs"] == {"custom": ["original"]}
+    assert result["episode_identity"] == recorded
 
 
 @pytest.mark.parametrize("key", ["schema_version", "episode_identity", "kind"])
