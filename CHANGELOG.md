@@ -33,6 +33,14 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   `TraceIntegrityError.reason` from the new `TraceDefect` enum; messages are
   unchanged. Meta records stay open to `meta_extra` keys, and `"\r\n"`
   terminators are still read.
+- py: `RolloutTraceWriter` writes `"\n"` line endings on every platform. It
+  opened its file in text mode without a `newline` argument, so on Windows
+  every record ended in `"\r\n"` and the same run produced different bytes,
+  and a different `source_sha256`, per operating system (SE-09 decision 9).
+  `scripts/check-installed-wheel.py` now writes a trace from the installed
+  wheel and refuses a carriage return; CI runs it on windows-latest. Traces
+  already written with `"\r\n"` stay readable by `load_trace` and
+  `load_trace_strict`.
 
 ### Added
 
