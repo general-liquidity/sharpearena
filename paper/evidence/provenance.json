@@ -220,8 +220,8 @@
     }
   ],
   "digest_convention": "sha256 over file bytes with CRLF collapsed to LF; files containing a NUL byte are hashed verbatim",
-  "generated_at_head": "a95bee85f35b1fe74355186f6dcb0338155cb874",
-  "generated_at_head_dirty": true,
+  "generated_at_head": "5a543a9354547a066f28c43aacd3c0809449cdfc",
+  "generated_at_head_dirty": false,
   "model_artifact_scope": [
     "paper/evidence/model-artifacts/*.json"
   ],
