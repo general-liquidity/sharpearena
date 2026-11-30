@@ -101,8 +101,7 @@ or an overflowing literal such as `1e400` anywhere in a record, and a step recor
 key outside `STEP_RECORD_KEYS`. Each `TraceIntegrityError` it raises carries a
 `reason` from `TraceDefect`, so a caller can branch on the defect instead of the
 message. The meta record accepts extra lineage keys, and a `"\r\n"` terminator
-is read like `"
-"`.
+is read like `"\n"`.
 
 ## V1 migration and limits
 
