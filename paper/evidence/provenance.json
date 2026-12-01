@@ -220,7 +220,7 @@
     }
   ],
   "digest_convention": "sha256 over file bytes with CRLF collapsed to LF; files containing a NUL byte are hashed verbatim",
-  "generated_at_head": "a91228330420a057f123c3dcb6b37858068bdf0b",
+  "generated_at_head": "8989c67166b93f692944f481cfee05ad4b9f2b8e",
   "generated_at_head_dirty": false,
   "model_artifact_scope": [
     "paper/evidence/model-artifacts/*.json"
@@ -649,6 +649,10 @@
       "sha256": "ecde3a2308661c26922a54263d7dae558b9fa326648270b93919d0485e4a1277"
     },
     {
+      "path": "crates/sharpearena/examples/ladder-report.rs",
+      "sha256": "dae1eca884f57e20b5f58eb620d9e9d09a6c574e28ee9dbec768fcbd216f5097"
+    },
+    {
       "path": "crates/sharpearena/examples/score-a-trajectory.rs",
       "sha256": "d5cca9bbdf9a95aea762c34c10bf7d475ce46e9b213a29c10bfd748f4c59be51"
     },
@@ -677,12 +681,16 @@
       "sha256": "2bf68842efc536d3b7aff3da950f0057bde234841073aea9990f8acb81f17413"
     },
     {
+      "path": "crates/sharpearena/src/ladder.rs",
+      "sha256": "b65d8ce1bc434419424cfbb8a3e2136070f7a3929b5f0682b1cec13fb18bef21"
+    },
+    {
       "path": "crates/sharpearena/src/leaderboard_ci.rs",
       "sha256": "398f42a98287691b8df2fbb7a92200532d992c17d3f7f7279a2ea8ebdb1c293c"
     },
     {
       "path": "crates/sharpearena/src/lib.rs",
-      "sha256": "83f3079672125d0127455d002d00ded79a3917f891077d6adcf5a7436148ea5f"
+      "sha256": "54c1d51f36d39b54109e8f0a44b33329ea67e5a1546a3cc875f19a0ab22a0f55"
     },
     {
       "path": "crates/sharpearena/src/lob_market.rs",
@@ -743,6 +751,10 @@
     {
       "path": "crates/sharpearena/tests/kernel_properties.rs",
       "sha256": "fce4553cd08d6d71b2b7ef25644dfbdf1a33f48ed757a7a39fd317c3786ddd64"
+    },
+    {
+      "path": "crates/sharpearena/tests/ladder_gate.rs",
+      "sha256": "58d432c05369b7210ea1baafa8f317a1d9f9a057e244920a97f4e850c05c5869"
     },
     {
       "path": "crates/sharpearena/tests/numeric_json.rs",
@@ -1066,6 +1078,6 @@
     "paper/refs.bib"
   ],
   "source_snapshot_scope_note": "Globs are expanded from the repository root; any path with a component in source_snapshot_excludes is skipped, so build outputs and virtual environments are not part of the source snapshot.",
-  "source_snapshot_sha256": "e905ee1d9a4481bc3fce500427af7faf4fb366842fee5d2959bd53c271380645",
+  "source_snapshot_sha256": "c6aba8719f54608399ad18af99a6faffd512efc6649d3bf0553dc50d6e9a8be1",
   "validator": "paper/src/check-provenance.py"
 }
