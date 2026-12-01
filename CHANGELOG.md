@@ -10,6 +10,18 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ## [Unreleased]
 
+### Added
+
+- py: `RunMetrics.behaviour_diagnostics()`, a report-only behaviour panel under its own
+  schema (`sharpearena.behaviour-diagnostics.v1`): per step and per episode, the
+  effective number of names (`1 / HHI` of absolute weights), its share of the universe,
+  and the cash weight (`1 - gross exposure`). A step without recorded weights reads
+  `missing`, one with a non-finite weight `non_finite`, and an all-cash step
+  `no_position` (cash weight 1, no concentration); none is read as zero, and the
+  episode means are `None` unless every step's weights are known. The panel never
+  enters `to_dict` or `cost_adjusted_score`. A closet-indexer fixture (300 names,
+  fully invested, small tilts) reads above 0.95 of the universe.
+
 ### Fixed
 
 - release: the version bump now re-resolves `crates/sharpearena-py/Cargo.lock`,
