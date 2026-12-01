@@ -220,7 +220,7 @@
     }
   ],
   "digest_convention": "sha256 over file bytes with CRLF collapsed to LF; files containing a NUL byte are hashed verbatim",
-  "generated_at_head": "a91228330420a057f123c3dcb6b37858068bdf0b",
+  "generated_at_head": "0c7f80b890288105216195a3408bb1284b7ba21c",
   "generated_at_head_dirty": false,
   "model_artifact_scope": [
     "paper/evidence/model-artifacts/*.json"
@@ -270,7 +270,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/__init__.py",
-      "sha256": "04ff05b3b7b29771c113c11c5e4f8382a1afa7f5ecdf74545756cfe5193f4365"
+      "sha256": "dc317bb93a8be0ae2e75f14b9c9386ee87a0b180b4efdd4f894b2355db5388fb"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/_action_validation.py",
@@ -366,7 +366,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/eval_seeds.py",
-      "sha256": "9f0c75c153ef107950a62c23a3438dbfcba98e5187fd3047a48465c6d5c8b64d"
+      "sha256": "1640952a9a33753421fb5324cdb7210a2d8014cd437f1ceb14e800c3258fad6b"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/event_contract.py",
@@ -563,6 +563,10 @@
     {
       "path": "crates/sharpearena-py/python/sharpearena/sb3_env.py",
       "sha256": "28ea15f7523ee9b24a5e356a862af6e4f370655a796c4bd621ac4812ba9e487c"
+    },
+    {
+      "path": "crates/sharpearena-py/python/sharpearena/secret_scan.py",
+      "sha256": "8610f90bd656df37e8a5c85d9137c52fd2d80fec710edc11c17f31fbf7c6ba95"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/spaces.py",
@@ -1066,6 +1070,6 @@
     "paper/refs.bib"
   ],
   "source_snapshot_scope_note": "Globs are expanded from the repository root; any path with a component in source_snapshot_excludes is skipped, so build outputs and virtual environments are not part of the source snapshot.",
-  "source_snapshot_sha256": "e905ee1d9a4481bc3fce500427af7faf4fb366842fee5d2959bd53c271380645",
+  "source_snapshot_sha256": "a25841d36c558ca629c87b0359f71c4b3d4da614f4b3396b620bd21ed7711327",
   "validator": "paper/src/check-provenance.py"
 }
