@@ -10,6 +10,17 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ## [Unreleased]
 
+### Added
+
+- py: `sharpearena.fill_bracket` reports the paper PnL of resting limit orders under a
+  `strict_through` fill model (fills only when the price trades strictly through the
+  limit, capped by traded volume, with fee and slippage) and a `touch` model (fills the
+  whole order at the limit on a touch, fee only). Both ends are shown, named by fill
+  model and marked `ends_ordered: false`; the record has no single PnL field and
+  `rank_effect: "none"`. Invalid input is refused with a typed `FillBracketRefused`
+  code. Report-only: no score, gate, evidence file or engine path changes. See
+  `docs/paper-fill-bracket.md`.
+
 ### Fixed
 
 - release: the version bump now re-resolves `crates/sharpearena-py/Cargo.lock`,
