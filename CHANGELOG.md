@@ -10,6 +10,16 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ## [Unreleased]
 
+### Added
+
+- test: `crates/sharpearena/tests/hidden_index_independence.rs` checks that a sealed
+  evaluation slot's index says nothing about the scenario behind it. Over 40 fixed
+  salts and all 32 slots it labels each scenario by the regime its tape realizes
+  (`tag_regime`, on `martingale_v1`) and by the mandate style `sample_mandate`
+  assigns, and runs a 499-draw permutation test of the slot-by-label chi-square,
+  permuting within each salt. Every index is used. A planted set, the same labels
+  sorted by slot, is rejected, so the test can fail. Both real draws pass.
+
 ### Fixed
 
 - release: the version bump now re-resolves `crates/sharpearena-py/Cargo.lock`,
