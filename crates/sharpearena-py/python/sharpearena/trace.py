@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Mapping, Optional, Sequence, Union
 
 import numpy as np
 
@@ -34,6 +34,17 @@ from .kernel_score import kernel_score_or_unavailable
 
 # PUBLIC contract — bump on any breaking change to the record/meta shape.
 SCHEMA_VERSION = "sharpearena.trace/1.0.0"
+
+#: The opt-in schema whose meta record carries a native, validated ``episode_identity``
+#: block (:mod:`sharpearena.trace_identity`). The writer emits it only when given an
+#: ``episode_identity``; otherwise it writes :data:`SCHEMA_VERSION`, unchanged.
+SCHEMA_VERSION_1_1 = "sharpearena.trace/1.1.0"
+
+#: Every trace schema this package reads.
+SUPPORTED_SCHEMA_VERSIONS = (SCHEMA_VERSION, SCHEMA_VERSION_1_1)
+
+#: Meta keys a 1.1.0 trace's ``meta_extra`` may not set: the writer owns them.
+_WRITER_OWNED_1_1 = frozenset({"kind", "schema_version", "episode_identity"})
 
 _STEP = "step"
 _META = "meta"
@@ -94,6 +105,13 @@ class RolloutTraceWriter:
     ..., "reward": float, "info": dict}``; the run is closed by a single ``{"kind": "meta",
     ...}`` record holding config, ``schema_version``, scenario seeds, and the SharpeBench
     scores over the collected returns. ``path=None`` keeps the trace in memory only.
+
+    Passing ``episode_identity`` opts the trace into :data:`SCHEMA_VERSION_1_1`. The
+    block is the producer's declaration of the fields in
+    :data:`sharpearena.trace_identity.DECLARED_FIELDS`; the writer adds
+    ``arena_version`` and ``spec_hash`` from the installed package and validates the
+    whole block at construction, so a malformed identity is refused before any step
+    is recorded.
     """
 
     def __init__(
@@ -102,7 +120,19 @@ class RolloutTraceWriter:
         *,
         config: Optional[dict] = None,
         n_trials: int = 0,
+        episode_identity: Optional[Mapping[str, Any]] = None,
     ) -> None:
+        self._identity: Optional[dict] = None
+        if episode_identity is not None:
+            from . import __version__
+            from ._spec_hash import EXPECTED_SPEC_HASH
+            from .trace_identity import complete_episode_identity
+
+            self._identity = complete_episode_identity(
+                episode_identity,
+                arena_version=__version__,
+                spec_hash=EXPECTED_SPEC_HASH,
+            )
         self.path = path
         self._config = dict(config or {})
         self._n_trials = int(n_trials)
@@ -161,11 +191,18 @@ class RolloutTraceWriter:
         ``unavailable_scoring_kernel_error: ...`` reason when withheld), or ``None``
         when fewer than two bars were recorded and nothing was scored.
         """
+        if self._identity is not None and meta_extra:
+            owned = sorted(_WRITER_OWNED_1_1 & set(meta_extra))
+            if owned:
+                raise ValueError(
+                    f"meta_extra may not set {owned} in a {SCHEMA_VERSION_1_1} trace; "
+                    "the writer owns them"
+                )
         returns = self.returns()
         scores = _composite(returns, self._n_trials)
         meta = {
             "kind": _META,
-            "schema_version": SCHEMA_VERSION,
+            "schema_version": SCHEMA_VERSION if self._identity is None else SCHEMA_VERSION_1_1,
             "config": self._config,
             "n_trials": self._n_trials,
             "n_steps": len(self._records),
@@ -173,6 +210,8 @@ class RolloutTraceWriter:
             "scores": scores,
             "deflated_sharpe": kernel_score_or_unavailable(scores) if scores else None,
         }
+        if self._identity is not None:
+            meta["episode_identity"] = self._identity
         if meta_extra:
             meta.update(meta_extra)
         self._write(meta)
@@ -312,6 +351,8 @@ def trace_to_returns(records: Sequence[dict]) -> list[float]:
 
 __all__ = [
     "SCHEMA_VERSION",
+    "SCHEMA_VERSION_1_1",
+    "SUPPORTED_SCHEMA_VERSIONS",
     "MissingReward",
     "RewardMissingReason",
     "RewardUnavailableError",
