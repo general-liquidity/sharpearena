@@ -10,11 +10,14 @@ does not change it.
 The pipeline is deliberately linear and every stage refuses to guess.
 
 ``load_trace_strict``
-    Rejects, rather than skips, a blank line, a non-object line, a non-``step``
-    record with an unexpected kind, a step whose ordinal is out of sequence, a
-    missing or non-finite reward, an absent decision, or a meta record that is
-    absent, duplicated, out of position, or missing a fingerprint input. Nothing
-    is defaulted.
+    Rejects, rather than skips, a file whose last line has no terminator, a
+    blank line, a stray carriage return, a line that is not strict JSON (a
+    duplicate key, or ``NaN`` or ``Infinity`` anywhere in the record), a
+    non-object line, a non-``step`` record with an unexpected kind, a step key
+    outside the writer's six, a step whose ordinal is out of sequence, a missing
+    or non-finite reward, an absent decision, or a meta record that is absent,
+    duplicated, out of position, or missing a fingerprint input. Nothing is
+    defaulted, and every refusal carries a :class:`TraceDefect` reason.
 
 ``compute_trace_fingerprint``
     Six lineage components: environment, model, scaffold, contract, data and the
@@ -54,6 +57,7 @@ import time
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from enum import Enum
 from hashlib import sha256
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional, Sequence
@@ -83,9 +87,55 @@ FORBIDDEN_OBSERVATION_KEYS = frozenset(
 
 MINIMAL_INFO_KEYS = ("scenario_seed", "events", "terminated", "truncated")
 
+#: The keys :class:`~sharpearena.trace.RolloutTraceWriter` writes into a step
+#: record. ``info`` is optional; any other key is refused.
+STEP_RECORD_KEYS = frozenset(
+    {"kind", "step", "observation", "decision", "reward", "info"}
+)
+
+
+class TraceDefect(str, Enum):
+    """Why a strict read refused a record. The value is the stable machine name."""
+
+    INVALID_UTF8 = "invalid_utf8"
+    UNTERMINATED_FINAL_LINE = "unterminated_final_line"
+    BLANK_LINE = "blank_line"
+    STRAY_CARRIAGE_RETURN = "stray_carriage_return"
+    NOT_JSON = "not_json"
+    DUPLICATE_KEY = "duplicate_key"
+    NON_FINITE_NUMBER = "non_finite_number"
+    NOT_AN_OBJECT = "not_an_object"
+    UNEXPECTED_RECORD_KIND = "unexpected_record_kind"
+    UNKNOWN_KEY = "unknown_key"
+    MISSING_FIELD = "missing_field"
+    MISSING_REWARD = "missing_reward"
+    INVALID_REWARD = "invalid_reward"
+    NON_FINITE_REWARD = "non_finite_reward"
+    INVALID_ORDINAL = "invalid_ordinal"
+    STEP_OUT_OF_SEQUENCE = "step_out_of_sequence"
+    NULL_DECISION = "null_decision"
+    INVALID_INFO = "invalid_info"
+    DUPLICATE_META = "duplicate_meta"
+    STEP_AFTER_META = "step_after_meta"
+    MISSING_META = "missing_meta"
+    TOO_FEW_STEPS = "too_few_steps"
+    MISSING_META_FIELD = "missing_meta_field"
+    INVALID_META_FIELD = "invalid_meta_field"
+    STEP_COUNT_MISMATCH = "step_count_mismatch"
+    INVALID_SCENARIO_SEEDS = "invalid_scenario_seeds"
+
 
 class TraceIntegrityError(ValueError):
-    """A trace is malformed or incomplete and must not be promoted."""
+    """A trace is malformed or incomplete and must not be promoted.
+
+    ``reason`` names the defect when a strict read raised it; it is ``None``
+    for the silver and gold record checks, which carry their detail in the
+    message only.
+    """
+
+    def __init__(self, message: str, reason: Optional[TraceDefect] = None) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class PromotionError(RuntimeError):
@@ -111,25 +161,38 @@ def _read_record(text: str, where: str) -> dict[str, Any]:
         value = {}
         for key, item in pairs:
             if key in value:
-                raise TraceIntegrityError(f"{where}: duplicate JSON key {key!r}")
+                raise TraceIntegrityError(
+                    f"{where}: duplicate JSON key {key!r}", TraceDefect.DUPLICATE_KEY
+                )
             value[key] = item
         return value
 
     def invalid_constant(value):
-        raise TraceIntegrityError(f"{where}: nonfinite JSON constant {value}")
+        raise TraceIntegrityError(
+            f"{where}: nonfinite JSON constant {value}", TraceDefect.NON_FINITE_NUMBER
+        )
 
     try:
         record = json.loads(
             text, object_pairs_hook=unique_object, parse_constant=invalid_constant
         )
     except json.JSONDecodeError as error:
-        raise TraceIntegrityError(f"{where}: not JSON: {error}") from error
-    _require(isinstance(record, dict), f"{where}: record must be an object")
+        raise TraceIntegrityError(
+            f"{where}: not JSON: {error}", TraceDefect.NOT_JSON
+        ) from error
+    _require(
+        isinstance(record, dict),
+        f"{where}: record must be an object",
+        TraceDefect.NOT_AN_OBJECT,
+    )
     try:
         _canonical_bytes(record)
     except (TypeError, ValueError) as error:
+        # A literal such as 1e400 parses to an infinite float without passing
+        # through ``parse_constant``; canonical serialization refuses it here.
         raise TraceIntegrityError(
-            f"{where}: record must contain finite JSON values"
+            f"{where}: record must contain finite JSON values",
+            TraceDefect.NON_FINITE_NUMBER,
         ) from error
     return record
 
@@ -187,80 +250,173 @@ class StrictTrace:
         return compute_trace_fingerprint(self.steps, self.meta)
 
 
-def _require(condition: bool, message: str) -> None:
+def _require(
+    condition: bool, message: str, reason: Optional[TraceDefect] = None
+) -> None:
     if not condition:
-        raise TraceIntegrityError(message)
+        raise TraceIntegrityError(message, reason)
 
 
 def _validate_step(
     record: Mapping[str, Any], expected_ordinal: int, where: str
 ) -> dict[str, Any]:
-    _require(record.get("kind") == "step", f"{where}: expected a step record")
+    _require(
+        record.get("kind") == "step",
+        f"{where}: expected a step record",
+        TraceDefect.UNEXPECTED_RECORD_KIND,
+    )
+    unknown = sorted(set(record) - STEP_RECORD_KEYS)
+    _require(
+        not unknown,
+        f"{where}: step record carries unknown keys {unknown}",
+        TraceDefect.UNKNOWN_KEY,
+    )
     for name in ("step", "observation", "decision"):
-        _require(name in record, f"{where}: step record is missing {name!r}")
+        _require(
+            name in record,
+            f"{where}: step record is missing {name!r}",
+            TraceDefect.MISSING_FIELD,
+        )
     _require(
         "reward" in record,
         f"{where}: step record has no reward; a missing reward is not zero",
+        TraceDefect.MISSING_REWARD,
     )
     ordinal = record["step"]
     _require(
         not isinstance(ordinal, bool) and isinstance(ordinal, int),
         f"{where}: step ordinal must be an integer",
+        TraceDefect.INVALID_ORDINAL,
     )
     _require(
         ordinal == expected_ordinal,
         f"{where}: step ordinal {ordinal} breaks the sequence at {expected_ordinal}",
+        TraceDefect.STEP_OUT_OF_SEQUENCE,
     )
     reward = record["reward"]
     _require(
         not isinstance(reward, bool) and isinstance(reward, (int, float)),
         f"{where}: reward must be a number; a missing reward is not zero",
+        TraceDefect.INVALID_REWARD,
     )
-    _require(math.isfinite(float(reward)), f"{where}: reward must be finite")
-    _require(record["decision"] is not None, f"{where}: decision must not be null")
+    try:
+        reward_float = float(reward)
+    except OverflowError as error:
+        raise TraceIntegrityError(
+            f"{where}: reward must be finite", TraceDefect.NON_FINITE_REWARD
+        ) from error
+    _require(
+        math.isfinite(reward_float),
+        f"{where}: reward must be finite",
+        TraceDefect.NON_FINITE_REWARD,
+    )
+    _require(
+        record["decision"] is not None,
+        f"{where}: decision must not be null",
+        TraceDefect.NULL_DECISION,
+    )
     info = record.get("info", {})
-    _require(isinstance(info, dict), f"{where}: info must be an object")
+    _require(
+        isinstance(info, dict), f"{where}: info must be an object", TraceDefect.INVALID_INFO
+    )
     return {
         "kind": "step",
         "step": ordinal,
         "observation": record["observation"],
         "decision": record["decision"],
-        "reward": float(reward),
+        "reward": reward_float,
         "info": info,
     }
+
+
+def _trace_lines(path: Path, raw: bytes) -> list[str]:
+    """Split a trace into lines, refusing what the writer never produces.
+
+    The writer ends every record with ``"\n"``, so a file whose last byte is
+    anything else was cut off mid-write. A ``"\r\n"`` terminator is accepted,
+    because traces written on Windows before the writer pinned LF carry it;
+    any other carriage return is refused.
+    """
+
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise TraceIntegrityError(
+            f"{path}: trace is not UTF-8 at byte {error.start}", TraceDefect.INVALID_UTF8
+        ) from error
+    if not text:
+        return []
+    lines = text.split("\n")
+    _require(
+        lines[-1] == "",
+        f"{path}:{len(lines)}: the last line has no terminator; the write was cut off",
+        TraceDefect.UNTERMINATED_FINAL_LINE,
+    )
+    lines.pop()
+    out = []
+    for number, line in enumerate(lines, start=1):
+        content = line[:-1] if line.endswith("\r") else line
+        _require(
+            "\r" not in content,
+            f"{path}:{number}: carriage return inside a line",
+            TraceDefect.STRAY_CARRIAGE_RETURN,
+        )
+        out.append(content)
+    return out
 
 
 def load_trace_strict(path: str | Path) -> StrictTrace:
     """Load a JSONL trace, rejecting anything malformed or incomplete.
 
     Unlike :func:`sharpearena.trace.load_trace` this never skips a line and never
-    substitutes a value. Any defect raises :class:`TraceIntegrityError`.
+    substitutes a value. Any defect raises :class:`TraceIntegrityError`, whose
+    ``reason`` is the :class:`TraceDefect` that names it. Each line must be
+    strict JSON: a duplicate key, or ``NaN`` or ``Infinity`` anywhere in a
+    record, is refused, not only in ``reward``. A step record may carry only
+    the keys in :data:`STEP_RECORD_KEYS`. The meta record stays open, because
+    ``finalize(meta_extra=...)`` is where producers add lineage fields.
     """
 
     path = Path(path)
     raw = path.read_bytes()
     steps: list[dict[str, Any]] = []
     meta: Optional[dict[str, Any]] = None
-    for number, line in enumerate(raw.decode("utf-8").splitlines(), start=1):
+    for number, line in enumerate(_trace_lines(path, raw), start=1):
         where = f"{path}:{number}"
-        _require(line.strip() != "", f"{where}: blank line")
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError as error:
-            raise TraceIntegrityError(f"{where}: not JSON: {error}") from error
-        _require(isinstance(record, dict), f"{where}: record must be an object")
+        _require(line.strip() != "", f"{where}: blank line", TraceDefect.BLANK_LINE)
+        record = _read_record(line, where)
         kind = record.get("kind")
         if kind == "meta":
-            _require(meta is None, f"{where}: a trace carries exactly one meta record")
+            _require(
+                meta is None,
+                f"{where}: a trace carries exactly one meta record",
+                TraceDefect.DUPLICATE_META,
+            )
             meta = dict(record)
             continue
-        _require(meta is None, f"{where}: step record appears after the meta record")
+        _require(
+            meta is None,
+            f"{where}: step record appears after the meta record",
+            TraceDefect.STEP_AFTER_META,
+        )
         steps.append(_validate_step(record, len(steps), where))
-    _require(meta is not None, f"{path}: trace has no meta record and is incomplete")
+    _require(
+        meta is not None,
+        f"{path}: trace has no meta record and is incomplete",
+        TraceDefect.MISSING_META,
+    )
     assert meta is not None
-    _require(len(steps) >= 2, f"{path}: a promotable trace needs at least two steps")
+    _require(
+        len(steps) >= 2,
+        f"{path}: a promotable trace needs at least two steps",
+        TraceDefect.TOO_FEW_STEPS,
+    )
     for name in REQUIRED_META_FIELDS:
-        _require(name in meta, f"{path}: meta is missing required field {name!r}")
+        _require(
+            name in meta,
+            f"{path}: meta is missing required field {name!r}",
+            TraceDefect.MISSING_META_FIELD,
+        )
     for name in (
         "environment_id",
         "model_digest",
@@ -273,10 +429,12 @@ def load_trace_strict(path: str | Path) -> StrictTrace:
         _require(
             isinstance(value, str) and value.strip() != "",
             f"{path}: meta.{name} must be a non-empty string",
+            TraceDefect.INVALID_META_FIELD,
         )
     _require(
         meta["n_steps"] == len(steps),
         f"{path}: meta.n_steps is {meta['n_steps']} but {len(steps)} step records were read",
+        TraceDefect.STEP_COUNT_MISMATCH,
     )
     seeds = meta["scenario_seeds"]
     _require(
@@ -284,6 +442,7 @@ def load_trace_strict(path: str | Path) -> StrictTrace:
         and seeds
         and all(not isinstance(s, bool) and isinstance(s, int) for s in seeds),
         f"{path}: meta.scenario_seeds must be a non-empty integer array",
+        TraceDefect.INVALID_SCENARIO_SEEDS,
     )
     return StrictTrace(tuple(steps), meta, sha256(raw).hexdigest())
 
@@ -1033,6 +1192,7 @@ __all__ = [
     "PROMOTION_SCHEMA_VERSION",
     "REQUIRED_META_FIELDS",
     "SILVER_EVIDENCE_CLASS",
+    "STEP_RECORD_KEYS",
     "CheckResult",
     "GoldCase",
     "GoldOutcome",
@@ -1041,6 +1201,7 @@ __all__ = [
     "SilverCandidate",
     "SilverStore",
     "StrictTrace",
+    "TraceDefect",
     "TraceFingerprint",
     "TraceIntegrityError",
     "blocking_failures",

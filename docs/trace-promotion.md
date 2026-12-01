@@ -95,6 +95,14 @@ candidate or case invalidate its ID. Malformed files raise `TraceIntegrityError`
 identity, replay or promotion failures raise `PromotionError`. Constructor and
 action validation errors also propagate to the caller.
 
+`load_trace_strict` reads bytes, not a best-effort parse. It refuses a file whose
+last line has no terminator, a duplicate JSON key at any depth, `NaN`, `Infinity`
+or an overflowing literal such as `1e400` anywhere in a record, and a step record
+key outside `STEP_RECORD_KEYS`. Each `TraceIntegrityError` it raises carries a
+`reason` from `TraceDefect`, so a caller can branch on the defect instead of the
+message. The meta record accepts extra lineage keys, and a `"\r\n"` terminator
+is read like `"\n"`.
+
 ## V1 migration and limits
 
 V1 silver queues and output-only gold files are refused by V2 readers. Keep them
