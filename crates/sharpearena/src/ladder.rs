@@ -408,13 +408,14 @@ struct Episode {
     traded: bool,
 }
 
+/// A per-symbol decision: `(symbol, bar, returns before the bar)` to a position, or `None`
+/// to abort the episode.
+type Decide<'a> = dyn FnMut(usize, usize, &[f64]) -> Option<f64> + 'a;
+
 /// Run one episode through [`MarketClearing`], asking `decide(symbol, t, returns)` for a
 /// position per symbol and bar from that symbol's returns before `t`. `None` from
 /// `decide` aborts the episode.
-fn run_decisions(
-    data: &Dataset,
-    decide: &mut dyn FnMut(usize, usize, &[f64]) -> Option<f64>,
-) -> Option<Episode> {
+fn run_decisions(data: &Dataset, decide: &mut Decide<'_>) -> Option<Episode> {
     let n_sym = data.closes.len();
     let closes: Vec<&Vec<f64>> = data.closes.values().collect();
     let mut market = MarketClearing::from_dataset(data, 1, LADDER_CAPITAL);
