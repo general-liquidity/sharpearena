@@ -10,6 +10,18 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ## [Unreleased]
 
+### Added
+
+- py: `realism_controls` records, for every stylized fact, what a Gaussian, a
+  flat-volatility and a shuffled market built from the same panel score (5th, 50th
+  and 95th percentiles over seeded draws) and whether the panel exceeds each
+  control's 95th percentile; an undefined fact on either side reads `None`.
+  `fit_labels` marks each fact `fitted` or `out_of_fit` per tier and refuses an
+  unknown tier. A held-out check runs `martingale_v1` on seeds 90000 to 90031,
+  outside every fit, report, stress and study band; it is synthetic, and real
+  held-out validation is stated as a scope disclosure in `EVALUATION.md`.
+  `certify_realism` and every existing output are unchanged.
+
 ### Fixed
 
 - release: the version bump now re-resolves `crates/sharpearena-py/Cargo.lock`,
