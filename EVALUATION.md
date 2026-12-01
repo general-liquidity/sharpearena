@@ -81,6 +81,18 @@ Extreme environment IDs produce the same bytes as before. `martingale_v1` is opt
 `distribution_mode`, and its constants are frozen under that name, so a retune would be
 `martingale_v2`.
 
+### Measured versus used, per parameter
+
+`crates/sharpearena/contract/window-cards.v1.json` has one card per tier, one for the
+simulator and one for the opt-in scenario knobs. Each row names a parameter, the value the
+code uses, the measured source value it corresponds to or `unmeasured`, and why the used
+value departs. Only `martingale_v1`'s scale has a measured counterpart, the daily
+volatility of its fit target; every other parameter is hand-set or chosen by a fit, and its
+row says which. `crates/sharpearena/tests/window_cards.rs` reads the parameters out of the
+source and fails when one has no row, when a row names nothing, or when a used value
+disagrees with the code. Calm's parameters live in the pinned SharpeBench simulator, so its
+card is tied to that pin and must be revisited when the pin moves.
+
 ### Calibration record
 
 `studies/generator-calibration/` holds the protocol, frozen in a commit before any candidate
