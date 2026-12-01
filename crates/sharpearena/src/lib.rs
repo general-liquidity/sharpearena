@@ -37,6 +37,16 @@ pub use scenario_gen::{
     MIN_SEALED_SALT_BYTES,
 };
 
+// --- The strategy ladder: a release gate for the generator and the clearing engine ---------
+//
+// Not a `SPEC_HASH` input: it reads the generator and the engine, and changes neither.
+
+pub mod ladder;
+pub use ladder::{
+    run_ladder, sealed_ladder_sets, HeadroomRow, LadderReport, LadderSetError, LadderSpec,
+    OrderRule, Rung, Verdict, CI_SET_STARTS, LADDER_PROTOCOL,
+};
+
 // --- Information-disclosure difficulty (the axis orthogonal to the regime tiers) -----------
 
 pub mod richness;
