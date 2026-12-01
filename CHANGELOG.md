@@ -10,6 +10,18 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ## [Unreleased]
 
+### Added
+
+- py: `evaluate_sealed_eval_set(salt=...)` grades the hidden eval set and refuses a
+  missing, empty or short salt instead of falling back to the public set the way
+  `evaluate_eval_set(salt=None)` does; its result carries `salt_sha256`, never the
+  salt. `sharpearena.secret_scan.scan_for_secrets` scans produced files, gzip
+  included, for a secret raw, as hex, percent-encoded, as a JSON byte array and as
+  standard or URL-safe base64 at all three alignments, plus literal needles such as
+  derived seeds. An unreadable file, a corrupt gzip file or an empty scan fails it.
+  `tests/test_secret_scan.py` plants the salt in every form as a positive control,
+  then scans the real sealed workflow's outputs.
+
 ### Fixed
 
 - release: the version bump now re-resolves `crates/sharpearena-py/Cargo.lock`,
