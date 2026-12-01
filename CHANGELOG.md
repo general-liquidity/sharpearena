@@ -12,6 +12,13 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ### Fixed
 
+- py: `ExecutionEnv` refuses a `forced_penalty` outside `(0, 1)` or non-finite. The
+  haircut is what charges an order left unfinished when the window closes; zero let a
+  do-nothing policy liquidate at the close for free, a negative value paid it a bonus,
+  and NaN turned the terminal reward into NaN. The default 0.005 is unchanged, and a
+  test pins that leaving the order unfinished costs exactly the declared haircut
+  against filling it on the last bar.
+
 - release: the version bump now re-resolves `crates/sharpearena-py/Cargo.lock`,
   which sits outside the Cargo workspace, and folds it into the version-bump
   commit. The v0.32.0 bump left that lockfile locking `sharpearena` 0.31.0, so
