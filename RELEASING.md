@@ -33,9 +33,9 @@ each pull request and each push to main into a temporary file and validates that
 committed manifest is rebound only by this driver, below, and validated exactly as
 tagged by CI on the `v*` tag and by `verify-tag`.
 
-The release workflow runs the Rust suite on Linux, macOS and Windows against the
-validated commit before any registry job starts, so a platform failure blocks the
-publish rather than being found after it.
+Before a registry job starts, the release workflow waits for the full CI run
+triggered by the push of the validated tag. That run exercises Linux, macOS
+and Windows on the exact commit being published.
 
 `release.toml` sets `publish = false`: the local machine never publishes. The `v*`
 tag triggers CI, which publishes via **OIDC Trusted Publishing** (no stored tokens).

@@ -9,6 +9,9 @@ on:
     # commit (A4 in docs/audits/2026-09-09/ARENA-REVIEW.md).
     tags: ["v*"]
   pull_request:
+  schedule:
+    - cron: "11 3 * * *"
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
@@ -20,15 +23,39 @@ env:
 permissions:
   contents: read
 
-# A superseded push has nothing left to prove; cancel its runs so the newest
-# commit gets the runners. Release tags run their own workflow, unaffected.
+# Superseded pull requests yield their runners. Keep checks on main and release
+# tags independent so a newer push cannot cancel exact-commit release evidence.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+      - name: Classify the exact candidate
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          python scripts/change_scope.py --self-test
+          if [ "$EVENT" = "pull_request" ]; then
+            python scripts/change_scope.py --base HEAD^1 --head HEAD --github-output "$GITHUB_OUTPUT"
+          else
+            python scripts/change_scope.py --github-output "$GITHUB_OUTPUT"
+          fi
+
   formal:
     name: Lean model (kernel, leanchecker, axiom audit)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -72,6 +99,8 @@ jobs:
 
   release-rehearsal:
     name: release rehearsal (no push)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -105,22 +134,35 @@ jobs:
       - name: Add the wasm32 target the bundle rebuild compiles for
         if: steps.release-head.outputs.released != 'true'
         run: rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        if: steps.release-head.outputs.released != 'true'
       # This performs a real patch bump, clean provenance rebind, annotated tag
       # creation and tag validation in an isolated local clone. It never pushes.
       # A stale-by-one release therefore fails on every PR, before a public tag
       # can be the first execution of this path.
       - name: Rehearse the complete checked release
         if: steps.release-head.outputs.released != 'true'
-        run: python scripts/release.py rehearse patch
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            git update-ref refs/remotes/origin/main "$(git rev-parse HEAD^1)"
+          elif [ "$REF" = "refs/heads/main" ]; then
+            git update-ref refs/remotes/origin/main "$(git rev-parse HEAD)"
+          fi
+          python scripts/release.py rehearse patch
 
   rust:
     name: fmt · clippy · test (${{ matrix.os }})
-    # The kernel's claim is byte-identical determinism, so the test suite runs on
-    # all three OSes: a green matrix is the cross-platform proof, not a courtesy.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # Main, nightly and tags prove cross-platform determinism.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -180,6 +222,8 @@ jobs:
 
   supply-chain:
     name: cargo-deny (licenses · advisories · bans · sources)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -224,21 +268,28 @@ jobs:
         run: |
           git add --renormalize .
           git diff --cached --exit-code
-      # The manifest is what carries the recompute-from-decisions story into the
-      # build. Until this job existed a manifest that had fallen behind its tree was
-      # detectable only by a human who remembered to run the script by hand. What it
-      # proves is a property of the commit it runs on: the tip of a pushed branch and
-      # the head of a pull request, not every commit in between. This workflow runs
-      # on every push to main and every pull request.
       # Bench's copies of the register's generator and checker are the source; these
       # are byte-identical, and bench-main.yml holds them so.
       - name: The register's own rules hold
         run: python -m unittest scripts/test_check_evidence_register.py
+      - name: Changelog fragments and release provenance
+        run: |
+          python -m unittest scripts/test_changelog_fragments.py
+          python scripts/changelog_fragments.py check
       - name: The SharpeBench pin bump and overlay helpers hold
         run: python -m unittest scripts/test_bump_bench_pin.py
       - name: Every claim maps to an artifact and carries a disposition
         run: python scripts/check-evidence-register.py
-      - name: check-provenance (manifest matches the tree)
+      - name: Leave shared release files for the release driver
+        if: github.event_name == 'pull_request'
+        run: git diff --exit-code HEAD^1 HEAD -- CHANGELOG.md paper/evidence/provenance.json
+      - name: Generate and verify provenance for the exact candidate
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: |
+          python paper/src/make-provenance.py --out "$RUNNER_TEMP/provenance.json"
+          python paper/src/check-provenance.py --manifest "$RUNNER_TEMP/provenance.json"
+      - name: Validate the committed release provenance
+        if: startsWith(github.ref, 'refs/tags/v')
         run: python paper/src/check-provenance.py
 
   docs-integrity:
@@ -277,6 +328,8 @@ jobs:
 
   npm:
     name: npm (wasm wrapper)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -303,6 +356,8 @@ jobs:
 
   wasm_bundle:
     name: committed wasm bundle answers like this tree's build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -328,6 +383,8 @@ jobs:
 
   python:
     name: sharpearena-py (fmt, clippy, maturin, pytest)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -388,6 +445,8 @@ jobs:
 
   packaged-crate-consumer:
     name: cargo package, fresh consumer crate, run
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -409,6 +468,8 @@ jobs:
 
   npm-pack-install:
     name: npm pack, offline install, require
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -467,6 +528,8 @@ jobs:
 
   extras:
     name: declared extras (matrix source)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -496,19 +559,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # ubuntu-latest no longer serves 3.9, and the declared floor stays tested.
-          - os: ubuntu-24.04
-            python: "3.9"
-          - os: ubuntu-latest
-            python: "3.12"
-            publish: true
-          - os: ubuntu-latest
-            python: "3.14"
-          - os: macos-latest
-            python: "3.12"
-          - os: windows-latest
-            python: "3.12"
+        # ubuntu-latest no longer serves 3.9, and the declared floor stays tested.
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request' &&
+          '[{"os":"ubuntu-24.04","python":"3.9"},{"os":"ubuntu-latest","python":"3.12","publish":true},{"os":"ubuntu-latest","python":"3.14"}]' ||
+          '[{"os":"ubuntu-24.04","python":"3.9"},{"os":"ubuntu-latest","python":"3.12","publish":true},{"os":"ubuntu-latest","python":"3.14"},{"os":"macos-latest","python":"3.12"},{"os":"windows-latest","python":"3.12"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:

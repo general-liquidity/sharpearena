@@ -108,8 +108,8 @@ The installed wheel, the offline npm consumer, wasm-pack, `cargo deny` and
 provenance run in CI; a local pass is necessary, not sufficient. Pull requests
 run on Linux only, and a pull request that changes only documentation skips
 the build and test jobs. The macOS and Windows legs run on every push to main,
-nightly, and in the release workflow before any registry job, so a platform
-break surfaces on main within one merge rather than on the pull request.
+nightly, and on the release tag. The release workflow waits for that exact
+tagged commit's full CI before any registry job starts.
 
 ## Where things live
 

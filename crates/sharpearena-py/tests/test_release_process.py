@@ -1107,11 +1107,15 @@ def test_publish_jobs_checkout_only_the_validated_commit() -> None:
     text = (REPO / ".github/workflows/release.yml").read_text(encoding="utf-8")
 
     assert "validated_commit: ${{ steps.verify.outputs.validated_commit }}" in text
+    gate = text.split("  require_green_ci:\n", 1)[1].split("\n  crates:\n", 1)[0]
+    assert "RELEASE_COMMIT: ${{ needs.validate_tag.outputs.validated_commit }}" in gate
+    assert "head_sha=$RELEASE_COMMIT&branch=$RELEASE_TAG&event=push" in gate
     for job in ("crates", "npm", "pypi"):
         job_text = text.split(f"  {job}:\n", 1)[1]
         next_job = re.search(r"(?m)^  [a-zA-Z0-9_-]+:\s*$", job_text)
         if next_job is not None:
             job_text = job_text[: next_job.start()]
+        assert "needs: [validate_tag, require_green_ci]" in job_text
         assert "ref: ${{ needs.validate_tag.outputs.validated_commit }}" in job_text
         assert "ref: ${{ inputs.release_tag || github.ref }}" not in job_text
 
