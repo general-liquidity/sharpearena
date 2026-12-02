@@ -226,6 +226,13 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   It reaches the workspace only through the `sharpebench-attest` dev-dependency,
   so no published artifact links it.
 
+### Documentation
+
+- Sealed Suite self-audit (`docs/sealed-suite-scorecard.md`, linked from
+  `docs/README.md`): the twelve scorecard items and the leak tests, each with
+  its evidence and limit. Score 1 of 12; all four gate items missed, so scores
+  are indicative only.
+
 ## [0.32.0] - 2026-11-12
 
 ### Fixed
