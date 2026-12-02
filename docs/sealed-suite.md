@@ -6,6 +6,33 @@ The sealed eval set is the eight named slots of `EVAL_SEEDS`, each seeded by
 the controls around that set: what marks its material, what is scanned before
 and after a run, and what each control does not do.
 
+## Salt custody
+
+The salt is read only from the sealed-material file, and
+`evaluate_sealed_eval_set(material_file=..., workspace=...)` is the only entry
+point that grades the sealed set into a record. Before anything runs it
+refuses, by code:
+
+- `salt_custody`: a salt passed as a value. A value can come from a committed
+  constant, a prompt or an environment variable a child process inherits, and
+  nothing at the call could tell which.
+- `inside_repository`: a file at or below any directory holding a `.git` entry
+  (a repository or a worktree), checked on the path as given and as resolved.
+- `inside_workspace`: a file inside the evaluated agent's working directory,
+  including through a link placed there.
+- `readable_by_others`: on POSIX, a file with any group or other permission
+  bit. `create` writes mode 0600.
+- `material_unreadable` and the record checks below.
+
+This is the rule SharpeVal applies to its hidden-seed file
+(`--hidden-seed-file`). It keeps the salt from sitting where an agent or a
+commit reaches it by accident. It does not keep the salt from an operator who
+copies it elsewhere, or from an agent that runs as the operator and can read
+whatever the operator can; SharpeArena has no sandbox of its own. The
+lower-level `evaluate_eval_set(salt=...)` and `sealed_eval_seeds(salt)` still
+take a value: they are the primitives the record is built from and the replay
+path after the reveal, and their output is not a sealed-set record.
+
 ## Canaries
 
 A seed is a number and cannot carry a marker, so the canaries live in the
@@ -27,7 +54,7 @@ shared fixture `crates/sharpearena/contract/attestation/canary.json`, and
 against the same file.
 
 ```
-python -m sharpearena.sealed_material create /secure/sealed.json
+python -m sharpearena.sealed_material create /secure/sealed.json --workspace <agent dir>
 python -m sharpearena.sealed_material scan --material /secure/sealed.json <paths...>
 ```
 
