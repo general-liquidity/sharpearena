@@ -207,4 +207,20 @@ logs it gets no record.
   narrow where sealed material sits and detect it where it shows up.
 - No release job runs the sealed set; running it, with `repeats`, is an
   operator step.
+- Custody on Windows checks the repository and the workspace but not file
+  permissions (ACLs are not inspected); the record says `permissions:
+  not_checked` there. On a case-insensitive filesystem a differently cased
+  spelling of the workspace may not be caught, a hardlink of the material into
+  the workspace is not detected, and only directories holding a `.git` entry
+  count as repositories (a bare repository does not).
+- The context scan refuses a link at or below a declared input but not one in a
+  parent directory of it.
+- An admission is keyed to a slot name, not to the scenario it produces. A
+  generator change moves `SPEC_HASH` and so the suite digest, which forces a
+  deliberate repin, but it does not reopen the review.
+- A sealed record carries the set's canary marker by design, so a directory
+  that holds records trips the trace audit and the context scan. Keep records
+  out of what an agent is given.
+- `trace_audit` reads `{"performed": false}` when no `trace_paths` were given;
+  a record without a performed audit says nothing about what the agent held.
 
