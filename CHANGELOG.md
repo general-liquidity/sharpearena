@@ -26,6 +26,21 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   inputs. `tests/test_suite_contamination.py` checks ten documents the Bench CLI wrote
   (`tests/data/suite_contamination_parity.json`) to 1e-12. See
   `docs/suite-contamination.md`.
+- py: adverse-selection fixture version 2 (`AdverseSelectionParams(fixture_version=2)`),
+  the F6 scenario with its tells removed (rule L1). Version 1 lets a detector find the
+  informed flow without reading it: fixed starts from the parameters, equal children,
+  one move size realized in equal steps, and an informed side that is never wrong.
+  Version 2 draws each parent's start, child count, unequal child sizes, window with
+  idle bars, move magnitude and move split from two new seeded streams, and sides an
+  informed parent correctly with probability `informed_accuracy` (default 0.8). Tests
+  show the calendar, size, first-increment and side-copying shortcuts read version 1
+  perfectly and fail on version 2, while a one-sided-flow detector and the paired
+  informed-versus-uninformed gap still work. Version 1 is the default and stays byte
+  for byte (its golden hashes are unchanged), so the frozen F6 evidence does not move;
+  `MetaOrder` gains `child_steps` and `drift_increments`, and a version-2 report says
+  `fixture_version` in `to_dict`.
+- docs: the ladder's `momentum` below `regime_oracle` margin stays at 0.00005, recorded
+  in `docs/capabilities.md` as a post-look value to be re-checked on fresh sealed sets.
 - `sharpearena::ladder`, a strategy ladder that gates the scenario generator and the
   clearing engine. Six rungs (`flat`, `random`, `buy_and_hold`, `momentum`,
   `reference`, `regime_oracle`) run through `generate_scenario` and
@@ -109,6 +124,23 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   ladder's episode loop is shared with the candidate, so the rung rows equal the
   ladder report's bit for bit (`tests/baseline_rungs.rs` checks). No score, gate or
   `SPEC_HASH` input changes.
+- py: trace schema `sharpearena.trace/1.1.0`, opt-in. Passing
+  `episode_identity=` to `RolloutTraceWriter` writes a 1.1.0 meta record whose
+  `episode_identity` block holds the fields SharpeVal carried in `meta_extra`
+  (SE-09 decision 1): env kind, lane, mode, reset and native seeds, dataset
+  readback, symbols, `max_weight`, `allow_short`, `env_kwargs`, episode cap,
+  autoreset, episode index, wrapper stack and the reward, observation, decision
+  and action-label conventions. The writer fills `arena_version` and `spec_hash`
+  from the installed package and refuses a declared value that differs. The
+  new `sharpearena.trace_identity` module validates the block's shape,
+  enumerations and replay-free consistency rules, with a typed
+  `IdentityDefect`. Without `episode_identity` the writer emits 1.0.0 exactly
+  as before. In a 1.1.0 trace `meta_extra` may not set `kind`,
+  `schema_version` or `episode_identity`.
+- py: `load_trace_strict` reads both 1.0.0 and 1.1.0, validates a 1.1.0
+  trace's identity block, and refuses any other `schema_version` with
+  `TraceDefect.UNSUPPORTED_SCHEMA_VERSION`. It accepted any non-empty string
+  before.
 
 ### Fixed
 
@@ -164,26 +196,6 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   the same reason instead of exporting a zero reward. Numeric rewards, NaN
   included, pass through unchanged. `load_trace` still skips malformed lines.
   (SE-09 decision 9)
-
-### Added
-
-- py: trace schema `sharpearena.trace/1.1.0`, opt-in. Passing
-  `episode_identity=` to `RolloutTraceWriter` writes a 1.1.0 meta record whose
-  `episode_identity` block holds the fields SharpeVal carried in `meta_extra`
-  (SE-09 decision 1): env kind, lane, mode, reset and native seeds, dataset
-  readback, symbols, `max_weight`, `allow_short`, `env_kwargs`, episode cap,
-  autoreset, episode index, wrapper stack and the reward, observation, decision
-  and action-label conventions. The writer fills `arena_version` and `spec_hash`
-  from the installed package and refuses a declared value that differs. The
-  new `sharpearena.trace_identity` module validates the block's shape,
-  enumerations and replay-free consistency rules, with a typed
-  `IdentityDefect`. Without `episode_identity` the writer emits 1.0.0 exactly
-  as before. In a 1.1.0 trace `meta_extra` may not set `kind`,
-  `schema_version` or `episode_identity`.
-- py: `load_trace_strict` reads both 1.0.0 and 1.1.0, validates a 1.1.0
-  trace's identity block, and refuses any other `schema_version` with
-  `TraceDefect.UNSUPPORTED_SCHEMA_VERSION`. It accepted any non-empty string
-  before.
 
 ### Security
 
