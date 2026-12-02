@@ -241,6 +241,8 @@ def evaluate_sealed_eval_set(
     workspace: Union[str, "os.PathLike[str]"],
     context_manifest: Union[str, "os.PathLike[str]"],
     require_admission: bool = False,
+    repeats: int = 1,
+    trace_paths: Optional[Sequence[Union[str, "os.PathLike[str]"]]] = None,
     **kwargs,
 ) -> dict:
     """Grade the sealed (hidden) eval set from its sealed-material file.
@@ -273,9 +275,26 @@ def evaluate_sealed_eval_set(
     it, as compiled), ``set_id``, ``eval_set_version``, ``salt_sha256``, ``canary`` (the
     set's marker line, so the record is itself marked), ``admission`` (which cases the
     owner has admitted), ``context_scan`` (method, input kinds and counts, never paths or
-    values) and ``results``. The salt never appears, only its SHA-256, which is the
+    values), ``repeats``, ``trace_audit`` and ``results``. The salt never appears, only its SHA-256, which is the
     commitment an operator publishes before the run and anyone checks after the reveal.
     ``kwargs`` flow through to :func:`evaluate_eval_set`.
+
+    ``repeats=k`` runs every sealed case ``k`` times, each with a fresh policy from the
+    factory, and reports per slot how many runs passed and ``pass_hat_k`` (every one of
+    the ``k`` runs passed). ``results`` is the first run. ``runs_identical`` says whether
+    the ``k`` runs gave identical results: the environment is deterministic, so a
+    deterministic policy repeats itself exactly and ``k`` runs then carry no more
+    information than one; the flag makes that visible instead of letting ``k`` read as
+    ``k`` independent trials.
+
+    ``custody.permissions`` reads ``not_checked`` on Windows, where the owner-only rule
+    is not enforced (ACLs are not inspected).
+
+    ``trace_paths`` names what the agent produced during the run (traces, tool-call logs,
+    scratch files). After the last episode they are scanned for the set's canaries, seeds
+    and salt; a hit withholds the record and refuses with ``trace_burned`` naming every
+    file, because a run whose agent held sealed material is not a sealed result. The scan
+    is the same exact substring search and reads only the paths given.
     """
     from .case_review import load_case_reviews, require_admitted
     from .context_scan import require_clean_context
@@ -296,12 +315,39 @@ def evaluate_sealed_eval_set(
             "workspace_required",
             "a sealed run names the agent workspace the material must stay out of",
         )
+    if isinstance(repeats, bool) or not isinstance(repeats, int) or repeats < 1:
+        raise SealedMaterialRefused(
+            "invalid_repeats",
+            f"repeats must be a whole number of runs, at least 1 (got {repeats!r})",
+        )
     material = load_sealed_material(material_file, workspace=workspace)
     reviews = load_case_reviews()
     if require_admission:
         require_admitted(reviews)
     digest = check_suite_digest()
     scan = require_clean_context(context_manifest, material).as_record()
+    runs = [evaluate_eval_set(salt=material.salt, **kwargs) for _ in range(repeats)]
+    # Not given is recorded as not performed, so a reader cannot take the record for
+    # an audited one by missing a null.
+    trace_audit: dict = {"performed": False}
+    if trace_paths is not None:
+        from .sealed_material import scan_for_canaries
+
+        audit = scan_for_canaries(list(trace_paths), material)
+        if audit.hits:
+            named = "; ".join(f"{h.path} ({h.marker}, slot {h.slot})" for h in audit.hits)
+            raise SealedMaterialRefused(
+                "trace_burned", f"the agent's own output holds sealed material: {named}"
+            )
+        if audit.unreadable or not audit.scanned:
+            named = "; ".join(f"{p} ({r})" for p, r in audit.unreadable) or "nothing scanned"
+            raise SealedMaterialRefused("trace_unreadable", named)
+        trace_audit = {
+            "performed": True,
+            "method": audit.method,
+            "passed": audit.passed,
+            "n_files_scanned": len(audit.scanned),
+        }
     return {
         "schema": SEALED_RESULT_SCHEMA,
         "suite_digest": digest,
@@ -311,6 +357,11 @@ def evaluate_sealed_eval_set(
         "salt_sha256": hashlib.sha256(material.salt).hexdigest(),
         "canary": material.set_canary.marker(),
         "admission": reviews.admission(),
+        # POSIX mode bits are checked; Windows ACLs are not, and the record says so.
+        "custody": {
+            "repository_and_workspace": "checked",
+            "permissions": "owner_only" if os.name == "posix" else "not_checked",
+        },
         "context_scan": {
             "method": scan["method"],
             "passed": scan["passed"],
@@ -319,7 +370,21 @@ def evaluate_sealed_eval_set(
             "n_files_scanned": scan["n_files_scanned"],
             "built_in": scan["built_in"],
         },
-        "results": evaluate_eval_set(salt=material.salt, **kwargs),
+        "repeats": {
+            "k": repeats,
+            # Compared as serialized text: a NaN would make two identical runs unequal
+            # under dict equality.
+            "runs_identical": len({json.dumps(run, sort_keys=True) for run in runs}) == 1,
+            "per_slot": {
+                slot: {
+                    "passes": sum(bool(run[slot]["passed_k"]) for run in runs),
+                    "pass_hat_k": all(bool(run[slot]["passed_k"]) for run in runs),
+                }
+                for slot in runs[0]
+            },
+        },
+        "trace_audit": trace_audit,
+        "results": runs[0],
     }
 
 
