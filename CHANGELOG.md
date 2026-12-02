@@ -12,6 +12,21 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ### Added
 
+- py: adverse-selection fixture version 2 (`AdverseSelectionParams(fixture_version=2)`),
+  the F6 scenario with its tells removed (rule L1). Version 1 lets a detector find the
+  informed flow without reading it: fixed starts from the parameters, equal children,
+  one move size realized in equal steps, and an informed side that is never wrong.
+  Version 2 draws each parent's start, child count, unequal child sizes, window with
+  idle bars, move magnitude and move split from two new seeded streams, and sides an
+  informed parent correctly with probability `informed_accuracy` (default 0.8). Tests
+  show the calendar, size, first-increment and side-copying shortcuts read version 1
+  perfectly and fail on version 2, while a one-sided-flow detector and the paired
+  informed-versus-uninformed gap still work. Version 1 is the default and stays byte
+  for byte (its golden hashes are unchanged), so the frozen F6 evidence does not move;
+  `MetaOrder` gains `child_steps` and `drift_increments`, and a version-2 report says
+  `fixture_version` in `to_dict`.
+- docs: the ladder's `momentum` below `regime_oracle` margin stays at 0.00005, recorded
+  in `docs/capabilities.md` as a post-look value to be re-checked on fresh sealed sets.
 - `sharpearena::ladder`, a strategy ladder that gates the scenario generator and the
   clearing engine. Six rungs (`flat`, `random`, `buy_and_hold`, `momentum`,
   `reference`, `regime_oracle`) run through `generate_scenario` and
