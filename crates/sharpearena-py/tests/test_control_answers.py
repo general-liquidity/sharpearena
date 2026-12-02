@@ -35,6 +35,7 @@ pytest.importorskip("sharpearena.sharpearena_py")
 
 from sharpearena import score_run  # noqa: E402
 from sharpearena.baselines import FlatPolicy  # noqa: E402
+from sharpearena.context_scan import CONTEXT_MANIFEST_SCHEMA  # noqa: E402
 from sharpearena.eval_seeds import (  # noqa: E402
     EVAL_SEEDS,
     evaluate_eval_set,
@@ -166,9 +167,21 @@ def test_controls_fail_the_sealed_eval_set(control, tmp_path: Path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     material = write_sealed_material(tmp_path / "sealed.json", new_sealed_material(SALT))
+    (workspace / "prompt.md").write_text("Return one Decision.", encoding="utf-8")
+    manifest = workspace / "context.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": CONTEXT_MANIFEST_SCHEMA,
+                "inputs": [{"kind": "prompt", "path": "prompt.md"}],
+            }
+        ),
+        encoding="utf-8",
+    )
     result = evaluate_sealed_eval_set(
         material_file=material,
         workspace=workspace,
+        context_manifest=manifest,
         policy=CONTROLS[control](SEALED),
         n_trials=TRIALS,
         **ENV,
