@@ -25,6 +25,7 @@ everything would satisfy these tests.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Callable, Iterator, Sequence
 
 import numpy as np
@@ -44,6 +45,10 @@ from sharpearena.generalization import evaluate_seeds  # noqa: E402
 from sharpearena.gym import SharpeArenaEnv  # noqa: E402
 from sharpearena.kernel_score import is_kernel_score_unavailable  # noqa: E402
 from sharpearena.regime_eval import evaluate_per_regime  # noqa: E402
+from sharpearena.sealed_material import (  # noqa: E402
+    new_sealed_material,
+    write_sealed_material,
+)
 from sharpearena.verifiers_env import pass_k_reward  # noqa: E402
 
 ENV = {"n_symbols": 3, "n_days": 60, "distribution_mode": "calm"}
@@ -157,9 +162,16 @@ def test_controls_fail_the_public_eval_set(control) -> None:
 
 
 @pytest.mark.parametrize("control", sorted(CONTROLS))
-def test_controls_fail_the_sealed_eval_set(control) -> None:
+def test_controls_fail_the_sealed_eval_set(control, tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    material = write_sealed_material(tmp_path / "sealed.json", new_sealed_material(SALT))
     result = evaluate_sealed_eval_set(
-        salt=SALT, policy=CONTROLS[control](SEALED), n_trials=TRIALS, **ENV
+        material_file=material,
+        workspace=workspace,
+        policy=CONTROLS[control](SEALED),
+        n_trials=TRIALS,
+        **ENV,
     )
     rows = result["results"].values()
     assert [row["passed_k"] for row in rows] == [False] * len(SEALED)
