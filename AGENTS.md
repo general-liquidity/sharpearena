@@ -75,9 +75,15 @@ convenience:
   reach Arena without a Bench release and a pin bump here; record the pending
   propagation instead of claiming parity. `scripts/bump-bench-pin.py` makes the
   bump and the rebind (RELEASING.md, "Moving the SharpeBench pin").
-- Bind provenance on a clean candidate before pushing: `python
-  paper/src/check-provenance.py`. The clean-tree check intentionally counts the
-  modified manifest, so bind after committing.
+- A pull request does not edit `CHANGELOG.md` or
+  `paper/evidence/provenance.json`. Record the change as a fragment in
+  `changelog.d/` (see its README); the release assembles them. CI regenerates
+  the provenance manifest from the pull request into a temporary file and
+  validates that, and refuses a pull request that commits the manifest; only
+  `scripts/release.py` rebinds the committed one. To run the same check
+  locally on a clean, committed tree:
+  `python paper/src/make-provenance.py --out "$TMP/provenance.json"` then
+  `python paper/src/check-provenance.py --manifest "$TMP/provenance.json"`.
 
 ## Commands
 
@@ -88,7 +94,9 @@ cargo test --workspace
 python scripts/check-packaged-spec.py
 python scripts/check-lean-scope.py       # every Lean module declares Covers/Assumes
 python -m pytest -q                      # needs maturin develop in a venv
-python paper/src/check-provenance.py
+python scripts/changelog_fragments.py check
+python paper/src/make-provenance.py --out "$TMP/provenance.json"
+python paper/src/check-provenance.py --manifest "$TMP/provenance.json"
 ```
 
 `cargo test --workspace` includes the seeded kernel properties in
@@ -96,9 +104,12 @@ python paper/src/check-provenance.py
 and accounting transitions executed against the shipped functions); the Lean
 model in `formal/` covers the forecast protocol only.
 
-Cross-platform Rust, the installed wheel, the offline npm consumer, wasm-pack,
-`cargo deny` and provenance run in CI; a local pass is necessary, not
-sufficient.
+The installed wheel, the offline npm consumer, wasm-pack, `cargo deny` and
+provenance run in CI; a local pass is necessary, not sufficient. Pull requests
+run on Linux only, and a pull request that changes only documentation skips
+the build and test jobs. The macOS and Windows legs run on every push to main,
+nightly, and in the release workflow before any registry job, so a platform
+break surfaces on main within one merge rather than on the pull request.
 
 ## Where things live
 

@@ -20,6 +20,23 @@ python scripts/release.py rehearse patch
 python scripts/release.py execute patch
 ```
 
+Release notes arrive as fragments in `changelog.d/`, one file per change, so pull
+requests never conflict over `CHANGELOG.md`. The driver folds every fragment into
+`## [Unreleased]` and deletes the fragments in one commit
+(`docs(changelog): assemble changelog.d fragments`) before it promotes that section,
+so the non-empty guard counts fragment entries. A malformed fragment stops the cut
+before any commit; `python scripts/changelog_fragments.py preview` shows the section
+the release will promote.
+
+Pull requests do not commit `paper/evidence/provenance.json`. CI regenerates it from
+each pull request and each push to main into a temporary file and validates that; the
+committed manifest is rebound only by this driver, below, and validated exactly as
+tagged by CI on the `v*` tag and by `verify-tag`.
+
+The release workflow runs the Rust suite on Linux, macOS and Windows against the
+validated commit before any registry job starts, so a platform failure blocks the
+publish rather than being found after it.
+
 `release.toml` sets `publish = false`: the local machine never publishes. The `v*`
 tag triggers CI, which publishes via **OIDC Trusted Publishing** (no stored tokens).
 
