@@ -12,6 +12,17 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ### Added
 
+- test: `crates/sharpearena-py/tests/test_control_answers.py` runs control agents
+  through every graded path: the public and sealed eval sets, the generalization pass
+  rate, the per-regime and overall verdicts and the `verifiers` pass^k reward. A
+  refuse-all agent (`FlatPolicy`) and a known-wrong anti-oracle (it reads the future
+  through a shadow copy of the episode and takes the worst single-symbol position each
+  bar) must fail each one, and shortcut tracks (a flat track with one tiny positive bar,
+  a track with no losing bar, a level with a 1e-12 perturbation, a constant track) must
+  fail every path that reads a track. The forward oracle is the positive control: it
+  must pass at least half of the public slots, so a grader that failed everything
+  would not satisfy the test.
+
 - `sharpearena.suite_contamination`, the public-versus-sealed gap and the fresh-case
   check, ported from SharpeBench's `sealed-gap` and `fresh-case-check` because the
   pinned Bench `=0.29.0` predates them. `eval_set_gap` compares a candidate's
@@ -143,6 +154,16 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   before.
 
 ### Fixed
+
+- `score_run` no longer reports `passed_k: true` beside a kernel refusal. SharpeBench
+  `=0.29.0` refuses a track with no observed loss, or one whose dispersion is a
+  perturbation around a level, in `deflation_refusal` and still sets `passed_k`, so a
+  flat track with one 1e-9 bar passed pass^k on `evaluate_eval_set`,
+  `evaluate_sealed_eval_set`, `regime_eval` and the `verifiers` `pass_k_reward` (the
+  seed tally already counted it as unscorable). `sharpearena::score_returns` now keeps
+  the kernel's reason and every other field and sets `passed_k` and `rank_eligible`
+  false whenever the deflated Sharpe is withheld. No committed evidence or golden file
+  holds such a track; the eval-seed snapshot is unchanged.
 
 - py: `ExecutionEnv` refuses a `forced_penalty` outside `(0, 1)` or non-finite. The
   haircut is what charges an order left unfinished when the window closes; zero let a
