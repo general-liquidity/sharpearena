@@ -117,6 +117,12 @@ def test_sealed_grading_refuses_without_its_material(tmp_path) -> None:
         assert exc.value.code == "salt_custody"
     with pytest.raises(TypeError):
         evaluate_sealed_eval_set(workspace=workspace)  # type: ignore[call-arg]
+    # A real run always has an agent, so the workspace check cannot be switched off.
+    with pytest.raises(SealedMaterialRefused) as exc:
+        evaluate_sealed_eval_set(
+            material_file=_material_file(tmp_path, _salt()), workspace=None
+        )
+    assert exc.value.code == "workspace_required"
 
 
 def test_the_sealed_workflow_writes_only_the_hash(tmp_path) -> None:
