@@ -120,7 +120,9 @@ def test_sealed_grading_refuses_without_its_material(tmp_path) -> None:
     # A real run always has an agent, so the workspace check cannot be switched off.
     with pytest.raises(SealedMaterialRefused) as exc:
         evaluate_sealed_eval_set(
-            material_file=_material_file(tmp_path, _salt()), workspace=None
+            material_file=_material_file(tmp_path, _salt()),
+            workspace=None,
+            context_manifest=tmp_path / "absent-context.json",
         )
     assert exc.value.code == "workspace_required"
 
