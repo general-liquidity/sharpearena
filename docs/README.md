@@ -30,6 +30,7 @@ not schedules.
 | Commit forecasts now and score them after resolution | [Prospective forecast evidence](forecast-evidence.md) |
 | Interpret baseline scores, unavailable estimates and intervals | [Statistical confidence](statistical-confidence.md) |
 | Tell an unavailable kernel score from a refused one, or classify a new kernel key | [Kernel field convention](kernel-field-convention.md) |
+| Compare public and sealed scores across a candidate's versions, or fresh against older cases | [Public-versus-sealed gap and fresh-case check](suite-contamination.md) |
 | Add a framework adapter, or check one against the engine | [Integration contracts](integrations/contracts.md) and [inventory](integrations/inventory.md) |
 | See what's tested, specified, or ruled out per interface | [Support status](integrations/support-status.md) |
 | Check the current CleanRL, native-bridge and HUD/Harbor scope decisions | [Integration dispositions](integrations/current-dispositions.md) |
