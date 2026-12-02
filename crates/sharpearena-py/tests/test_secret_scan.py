@@ -84,29 +84,63 @@ def test_an_unrelated_file_is_clean(tmp_path) -> None:
     assert report.passed and len(report.scanned) == 1
 
 
-def test_sealed_grading_refuses_without_the_salt() -> None:
-    with pytest.raises(ValueError, match="needs its salt"):
-        evaluate_sealed_eval_set(salt=None)
-    with pytest.raises(ValueError, match="at least"):
-        evaluate_sealed_eval_set(salt=b"")
-    # An unset environment variable is the realistic way the salt goes missing.
-    with pytest.raises(ValueError, match="needs its salt"):
-        evaluate_sealed_eval_set(salt=os.environ.get("SHARPEARENA_SALT_THAT_IS_NOT_SET"))
+def _material_file(tmp_path, salt: bytes):
+    from sharpearena.sealed_material import new_sealed_material, write_sealed_material
+
+    private = tmp_path / "private"
+    private.mkdir()
+    return write_sealed_material(private / "sealed.json", new_sealed_material(salt))
+
+
+def test_sealed_grading_refuses_without_its_material(tmp_path) -> None:
+    from sharpearena.sealed_material import SealedMaterialRefused
+
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    with pytest.raises(SealedMaterialRefused) as exc:
+        evaluate_sealed_eval_set(material_file=tmp_path / "absent.json", workspace=workspace)
+    assert exc.value.code == "material_unreadable"
+    # A salt passed as a value is refused, set or unset: the realistic way the wrong salt
+    # arrives is an inherited environment variable or a committed constant.
+    for value in (None, b"", _salt(), os.environ.get("SHARPEARENA_SALT_THAT_IS_NOT_SET")):
+        with pytest.raises(SealedMaterialRefused) as exc:
+            evaluate_sealed_eval_set(
+                material_file=tmp_path / "absent.json", workspace=workspace, salt=value
+            )
+        assert exc.value.code == "salt_custody"
+    with pytest.raises(TypeError):
+        evaluate_sealed_eval_set(workspace=workspace)  # type: ignore[call-arg]
+    # A real run always has an agent, so the workspace check cannot be switched off.
+    with pytest.raises(SealedMaterialRefused) as exc:
+        evaluate_sealed_eval_set(
+            material_file=_material_file(tmp_path, _salt()), workspace=None
+        )
+    assert exc.value.code == "workspace_required"
 
 
 def test_the_sealed_workflow_writes_only_the_hash(tmp_path) -> None:
     salt = _salt()
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
     result = evaluate_sealed_eval_set(
-        salt=salt, n_symbols=2, n_days=40, max_steps=8, n_trials=8
+        material_file=_material_file(tmp_path, salt),
+        workspace=workspace,
+        n_symbols=2,
+        n_days=40,
+        max_steps=8,
+        n_trials=8,
     )
     assert result["schema"] == SEALED_RESULT_SCHEMA
     assert result["salt_sha256"] == hashlib.sha256(salt).hexdigest()
-    (tmp_path / "commitment.txt").write_text(result["salt_sha256"])
-    (tmp_path / "result.json").write_text(json.dumps(result))
-    (tmp_path / "result.json.gz").write_bytes(gzip.compress(json.dumps(result).encode()))
+    # Produced files go to their own directory: the private material holds the salt.
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "commitment.txt").write_text(result["salt_sha256"])
+    (out / "result.json").write_text(json.dumps(result))
+    (out / "result.json.gz").write_bytes(gzip.compress(json.dumps(result).encode()))
 
     # The derived seeds are hidden until the reveal too, so they are needles as well.
     seeds = [str(s) for s in sealed_eval_seeds(salt).values()]
-    report = scan_for_secrets([tmp_path], [salt], extra_needles=seeds)
+    report = scan_for_secrets([out], [salt], extra_needles=seeds)
     assert report.passed, (report.leaks, report.unreadable)
     assert len(report.scanned) == 3

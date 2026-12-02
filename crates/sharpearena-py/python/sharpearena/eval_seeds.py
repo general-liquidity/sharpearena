@@ -34,9 +34,10 @@ and the committed regression snapshot are untouched.
 
 Operator workflow (commit-reveal):
 
-1. Generate a salt with at least :data:`MIN_SEALED_SALT_BYTES` random bytes
-   (``os.urandom(32)``) and keep it *outside* the repository and the evaluated agent's
-   reach (an env var or secret store, never a committed file or a prompt).
+1. Create the sealed material (``python -m sharpearena.sealed_material create PATH``:
+   32 random bytes and the set's canaries) in a file *outside* every repository and the
+   evaluated agent's workspace. :func:`evaluate_sealed_eval_set` refuses a file inside
+   either, and refuses a salt passed as a value.
 2. Publish a commitment before the run (``hashlib.sha256(salt).hexdigest()``), for
    example inside the SharpeBench forward attestation for the evaluation.
 3. Run ``evaluate_eval_set(..., salt=salt)``; report the scores.
@@ -54,6 +55,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from typing import Callable, Optional, Sequence, Union
 
 import numpy as np
@@ -230,29 +232,48 @@ def evaluate_eval_set(
 SEALED_RESULT_SCHEMA = "sharpearena.sealed-eval-result.v1"
 
 
-def evaluate_sealed_eval_set(*, salt: Salt, **kwargs) -> dict:
-    """Grade the sealed (hidden) eval set, refusing to run without its salt.
+def evaluate_sealed_eval_set(
+    *,
+    material_file: Union[str, "os.PathLike[str]"],
+    workspace: Union[str, "os.PathLike[str]"],
+    **kwargs,
+) -> dict:
+    """Grade the sealed (hidden) eval set from its sealed-material file.
 
-    :func:`evaluate_eval_set` with ``salt=None`` grades the *public* set, which is the
-    right behaviour for that function and the wrong one for an operator who meant the
-    hidden set and lost the salt (an unset environment variable reads as ``None``). This
-    entry point has no public fallback: a missing, empty or short salt is refused.
+    The salt is read only from ``material_file`` (:mod:`sharpearena.sealed_material`),
+    which must lie outside every git repository and outside ``workspace``, the evaluated
+    agent's working directory, and on POSIX must be readable by its owner only. A salt
+    passed as a value is refused (``salt_custody``): a value can come from a committed
+    constant, a prompt or an inherited environment variable, and nothing here could tell.
+    A missing, unreadable or altered material file is refused by code before anything runs,
+    so there is no fallback to the public set.
 
     Returns ``{"schema", "eval_set_version", "salt_sha256", "results"}``. The salt itself
     never appears in the result, only its SHA-256, which is the commitment an operator
     publishes before the run and anyone checks after the reveal. ``kwargs`` flow through to
-    :func:`evaluate_eval_set`; passing ``salt`` there twice is refused by Python.
+    :func:`evaluate_eval_set`.
     """
-    if salt is None:
-        raise ValueError(
-            "sealed evaluation needs its salt; refusing to fall back to the public eval set"
+    from .sealed_material import SealedMaterialRefused, load_sealed_material
+
+    if "salt" in kwargs:
+        raise SealedMaterialRefused(
+            "salt_custody",
+            "a sealed run reads its salt only from a sealed-material file outside the "
+            "repository and the agent workspace; pass material_file=, not salt=",
         )
-    raw = _salt_bytes(salt)
+    if workspace is None:
+        # load_sealed_material accepts None for an offline scan with no agent; a sealed
+        # run always has one, so the workspace check is never skipped here.
+        raise SealedMaterialRefused(
+            "workspace_required",
+            "a sealed run names the agent workspace the material must stay out of",
+        )
+    material = load_sealed_material(material_file, workspace=workspace)
     return {
         "schema": SEALED_RESULT_SCHEMA,
         "eval_set_version": EVAL_SET_VERSION,
-        "salt_sha256": hashlib.sha256(raw).hexdigest(),
-        "results": evaluate_eval_set(salt=raw, **kwargs),
+        "salt_sha256": hashlib.sha256(material.salt).hexdigest(),
+        "results": evaluate_eval_set(salt=material.salt, **kwargs),
     }
 
 

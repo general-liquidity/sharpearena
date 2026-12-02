@@ -192,10 +192,14 @@ attestation); evaluate; reveal the salt afterwards so anyone can recompute the s
 and replay the run. A revealed salt is spent. The public set and its
 `EVAL_SET_VERSION` are unchanged.
 
-`evaluate_sealed_eval_set(salt=salt, ...)` is the grading entry point for the hidden set.
-Unlike `evaluate_eval_set`, it has no public fallback: a missing salt (for example an unset
-environment variable read as `None`) is refused instead of grading the public set, and the
-result carries `salt_sha256` and never the salt. Before publishing anything a run produced,
+`evaluate_sealed_eval_set(material_file=..., workspace=...)` is the grading entry point for
+the hidden set. It reads the salt only from a sealed-material file
+(`python -m sharpearena.sealed_material create PATH`) that lies outside every git
+repository and outside the agent's workspace, and on POSIX is readable by its owner only; a
+salt passed as a value is refused (`salt_custody`). Unlike `evaluate_eval_set`, it has no
+public fallback: a missing or altered material file is refused instead of grading the
+public set, and the result carries `salt_sha256` and never the salt. See
+[Sealed suite controls](sealed-suite.md). Before publishing anything a run produced,
 `scan_for_secrets(paths, [salt], extra_needles=[...derived seeds])` reads every file under
 the paths, gzip files decompressed, and looks for the salt raw, as hex, percent-encoded, as
 a JSON byte array and as standard or URL-safe base64 at each of its three alignments. A file
