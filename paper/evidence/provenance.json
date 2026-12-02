@@ -220,7 +220,7 @@
     }
   ],
   "digest_convention": "sha256 over file bytes with CRLF collapsed to LF; files containing a NUL byte are hashed verbatim",
-  "generated_at_head": "3f59861ece3b1f6d7bbdec1224ca6b3526abf08f",
+  "generated_at_head": "b36a753219fe61095743b503e106ac3b6e4d3f13",
   "generated_at_head_dirty": false,
   "model_artifact_scope": [
     "paper/evidence/model-artifacts/*.json"
@@ -474,7 +474,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/metrics.py",
-      "sha256": "cbc2c8b0683a7c8d16cc6531b5c1d65077734499808fc83c060127ad1b6f5fdc"
+      "sha256": "48de2b056158af7762ffa19c4e12e0c47256b4322e759c6803ca5b85cd2c19f5"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/minari_export.py",
@@ -1090,6 +1090,6 @@
     "paper/refs.bib"
   ],
   "source_snapshot_scope_note": "Globs are expanded from the repository root; any path with a component in source_snapshot_excludes is skipped, so build outputs and virtual environments are not part of the source snapshot.",
-  "source_snapshot_sha256": "5faebc0c8872fc613137c69caa53d494deb0d2670967e5f6bb5186ba4fde875f",
+  "source_snapshot_sha256": "4b2c6a6ed5421a17afac076ddaf55f9ce19afd072e4f1ef7f9f8cb6b8c24aa1a",
   "validator": "paper/src/check-provenance.py"
 }
