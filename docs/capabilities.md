@@ -37,7 +37,7 @@ the root README can stay task-oriented.
 | Shared endogenous market | PettingZoo parallel env with Kyle/Almgren–Chriss impact |
 | Limit-order book | Integer ticks, price-time matching, limit/market/cancel/modify, call auction, depth and sweep-cost queries; PettingZoo `LOBMarketEnv` values each agent's inventory at the mid of other controllers' resting quotes, or at the last fill between two different controllers while those quotes lack a side (`mark="ex_own_mid"`, the default; `controllers` groups the seats one entrant runs; `"book_mid"` replays the pre-2026-09-16 mark) and offers an opt-in seeded same-bar seat shuffle (`priority="seeded_shuffle"`; default `"agent_index"`) |
 | Ecology | Deterministic population selection, mutation, regime/liquidity shocks, outcome and coalition classification |
-| Adverse selection | Paired informed/uninformed meta-order arms and exact markout decomposition |
+| Adverse selection | Paired informed/uninformed meta-order arms and exact markout decomposition; `fixture_version=2` removes the version-1 tells (fixed calendar, equal children, equal price increments, an informed side that is never wrong) and keeps the informed-versus-uninformed gap |
 | Manipulation diagnostics | Symmetric/asymmetric target-weight schedules, impact boundary and size-response sweeps, explicit finite-grid scope, rank-neutral per-follower seat-removal externality (live P&L minus P&L with the manipulator held at zero target on the same seed); terminal shares, cleared prices, cash and marked position value for the live/reference arms |
 | Impact robustness | Paired point-estimate against worst-case report over an opt-in elliptic uncertainty set (`impact_misspecification_gap`: returns mark the held position at the exogenous mid and report the arm's own impact mark beside them, refusing unpaired arms or a cleared mid at or below zero; `sign_guaranteed` holds only for an eta-only set with identical weights in both arms), and the meta-order impact-shape probe (`meta_order_impact_shape`: execution exponent, post-execution relaxation ratio, duration exponent); both rank-neutral |
 
@@ -56,6 +56,26 @@ the root README can stay task-oriented.
 
 ## Known limits
 
+- The adverse-selection fixture behind F6 is version 1, and the frozen F6 evidence
+  was produced from it. Version 1 is a planted defect with tells: the bars that carry
+  informed flow depend on the parameters alone, every child has the same size, the
+  first price increment times the child count is the whole move, and the informed
+  side is always right. A detector can find it without reading the flow. Version 2
+  (`AdverseSelectionParams(fixture_version=2)`) draws each parent's start, child
+  count, unequal child sizes, window, move magnitude and move split from the seed,
+  and its informed side is right with probability `informed_accuracy` (0.8). The
+  tests show the calendar, size, extrapolation and side-copying shortcuts read
+  version 1 perfectly and fail on version 2, while a detector of one-sided taker
+  flow and the paired-control gap still work. Version 1 stays byte for byte, so the
+  F6 numbers do not move; they describe version 1, and the version-2 gap is smaller
+  (at the longest horizon, about 0.13 against 0.44 per filled unit over 24 default
+  episodes). Rerunning F6 on version 2 is a stated follow-up, not part of the
+  published evidence.
+- The strategy ladder's `momentum` below `regime_oracle` margin stays at 0.00005
+  (owner decision, 2026-12-02). It was lowered from 0.0001 after the first run on
+  the public CI sets, the only margin set after a look, so it is to be re-checked
+  on fresh sealed sets (`sealed_ladder_sets`) before it is read as confirmed. Until
+  then it is a post-look value.
 - Returning a manipulation schedule to zero target weight does not guarantee
   zero share quantity: weight changes execute at different cleared prices. Probe
   P&L remains terminal marked NAV minus initial capital, not necessarily realized

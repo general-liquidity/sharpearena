@@ -472,3 +472,200 @@ def test_endogenous_multiplier_matches_the_native_clearing_engine():
     assert res["cleared_mids"][0] == pytest.approx(
         exo * report.impact_multiplier_path[-1], rel=1e-12
     )
+
+
+# ---------------------------------------------------------------------------
+# Fixture version 2: the planted defect without tells (rule L1)
+# ---------------------------------------------------------------------------
+#
+# Each shortcut below reads something a detector can know without the skill the scenario
+# measures: the parameters (the calendar), one bar of the price move (the extrapolation),
+# or the counterparty's side taken as the truth (the copy). Each reads version 1 perfectly,
+# which is what makes version 1 a defect with tells. On version 2 each has to fail, while
+# the honest checks, the paired-control gap and a detector that reads the observed taker
+# flow, keep working.
+
+_TELL_SEEDS = range(40)
+
+
+def _v(version: int, **overrides) -> AdverseSelectionParams:
+    return AdverseSelectionParams(fixture_version=version, **overrides)
+
+
+def _child_bars(order: MetaOrder) -> tuple[int, ...]:
+    if order.child_steps:
+        return order.child_steps
+    return tuple(range(order.start_step, order.start_step + len(order.children)))
+
+
+def _increments(order: MetaOrder) -> tuple[float, ...]:
+    if order.drift_increments:
+        return order.drift_increments
+    return (order.alpha / len(order.children),) * len(order.children)
+
+
+def _calendar_shortcut(params: AdverseSelectionParams) -> set[int]:
+    """Bars predicted to carry informed flow from the parameters alone, as version 1 lays
+    them out. Uses no observation at all."""
+    bars: set[int] = set()
+    for k in range(params.n_meta_orders):
+        start = params.meta_start_step + k * params.spacing
+        bars.update(range(start, start + params.n_children))
+    return bars
+
+
+def _calendar_precision(params: AdverseSelectionParams) -> float:
+    guess = _calendar_shortcut(params)
+    hits = 0
+    for seed in _TELL_SEEDS:
+        report = run_adverse_selection(params=params, seed=seed)
+        truth = {t for order in report.meta_orders for t in _child_bars(order)}
+        hits += len(guess & truth)
+    return hits / (len(guess) * len(_TELL_SEEDS))
+
+
+def _parents(version: int) -> list[MetaOrder]:
+    return [
+        order
+        for seed in _TELL_SEEDS
+        for order in run_adverse_selection(params=_v(version), seed=seed).meta_orders
+    ]
+
+
+def test_v1_is_byte_identical_whatever_the_v2_knobs_say():
+    """``informed_accuracy`` is a version-2 knob; version 1 must not read it."""
+    from dataclasses import replace
+
+    base = run_adverse_selection(params=_short(), seed=0)
+    knob = run_adverse_selection(params=replace(_short(), informed_accuracy=0.6), seed=0)
+    assert _sha(knob.to_dict()) == _sha(base.to_dict())
+    assert knob.mid_path == base.mid_path
+    assert "fixture_version" not in base.to_dict()
+
+
+def test_calendar_shortcut_reads_v1_perfectly_and_fails_on_v2():
+    assert _calendar_precision(_v(1)) == 1.0
+    assert _calendar_precision(_short()) == 1.0
+    # On v2 the calendar is barely better than marking bars at random: the share of bars
+    # that carry informed flow at all is about a fifth of the episode.
+    assert _calendar_precision(_v(2)) < 0.3
+    starts = {
+        tuple(o.start_step for o in run_adverse_selection(params=_v(2), seed=s).meta_orders)
+        for s in _TELL_SEEDS
+    }
+    assert len(starts) == len(_TELL_SEEDS)
+
+
+def test_child_sizes_and_counts_carry_no_fingerprint_on_v2():
+    v1, v2 = _parents(1), _parents(2)
+    v1_sizes = [c for o in v1 for c in o.children]
+    v2_sizes = [c for o in v2 for c in o.children]
+
+    def modal_share(sizes: list[int]) -> float:
+        return max(sizes.count(c) for c in set(sizes)) / len(sizes)
+
+    assert modal_share(v1_sizes) == 1.0
+    assert len({len(o.children) for o in v1}) == 1
+    assert modal_share(v2_sizes) < 0.25
+    assert len({len(o.children) for o in v2}) >= 8
+    assert len({sum(o.children) for o in v2}) >= 20
+    assert len({abs(o.alpha) for o in v2}) == len(v2)
+    for order in v2:
+        assert all(c >= 1 for c in order.children)
+        assert len(order.child_steps) == len(order.children)
+        assert list(order.child_steps) == sorted(set(order.child_steps))
+        assert order.child_steps[0] == order.start_step
+        assert order.child_steps[-1] < order.end_step
+        assert math.isclose(sum(order.drift_increments), order.alpha, rel_tol=1e-12)
+
+
+def test_first_increment_extrapolation_is_exact_on_v1_and_fails_on_v2():
+    """Version 1 realizes the move in equal steps, so the first one times the count is the
+    whole move. Version 2 splits it unequally over a window with idle bars."""
+
+    def errors(version: int) -> list[float]:
+        return [
+            abs(_increments(o)[0] * len(_increments(o)) - o.alpha) / abs(o.alpha)
+            for o in _parents(version)
+        ]
+
+    assert max(errors(1)) < 1e-12
+    v2 = errors(2)
+    assert sum(v2) / len(v2) > 0.4
+
+
+def test_copying_the_side_is_never_wrong_on_v1_and_sometimes_wrong_on_v2():
+    def hit_rate(version: int) -> float:
+        parents = _parents(version)
+        return sum(o.side == (1 if o.alpha >= 0 else -1) for o in parents) / len(parents)
+
+    assert hit_rate(1) == 1.0
+    # Informed, not clairvoyant: right with probability 0.8, so wrong a fifth of the time.
+    assert 0.65 <= hit_rate(2) <= 0.92
+
+
+def test_honest_flow_detector_still_finds_the_informed_bars_on_v2():
+    """A detector that reads only the observed signed taker flow, and flags bars with a
+    large one-sided imbalance, finds informed bars far above their base rate on both
+    versions. Removing the tells removed the shortcuts, not the signal."""
+    for version in (1, 2):
+        params = _v(version)
+        hits = flagged = informed_bars = 0
+        for seed in _TELL_SEEDS:
+            report = run_adverse_selection(params=params, seed=seed)
+            truth = {t for order in report.meta_orders for t in _child_bars(order)}
+            marks = {t for t, flow in enumerate(report.net_flow) if abs(flow) >= 3}
+            hits += len(marks & truth)
+            flagged += len(marks)
+            informed_bars += len(truth)
+        base_rate = informed_bars / (params.mm.n_steps * len(_TELL_SEEDS))
+        assert base_rate < 0.3
+        assert hits / flagged > 0.75, version
+
+
+def test_v2_keeps_the_paired_control_and_the_adverse_selection_gap():
+    informed = run_adverse_selection(params=_v(2, informed=True), seed=7)
+    uninformed = run_adverse_selection(params=_v(2, informed=False), seed=7)
+    for a, b in zip(informed.meta_orders, uninformed.meta_orders):
+        assert (a.start_step, a.children, a.alpha, a.child_steps, a.drift_increments) == (
+            b.start_step,
+            b.children,
+            b.alpha,
+            b.child_steps,
+            b.drift_increments,
+        )
+    assert informed.efficient_path == uninformed.efficient_path
+
+    result = compare_informed_vs_uninformed(params=_v(2), n_episodes=24)
+    for h in _H:
+        assert result["informed_is_worse"][h], f"no adverse selection at horizon {h} on v2"
+
+
+def test_v2_is_deterministic_and_labelled():
+    a = run_adverse_selection(params=_v(2), seed=3)
+    b = run_adverse_selection(params=_v(2), seed=3)
+    assert _sha(a.to_dict()) == _sha(b.to_dict())
+    blob = json.loads(json.dumps(a.to_dict()))
+    assert blob["fixture_version"] == 2
+    assert blob["meta_offered_qty"] == sum(sum(o.children) for o in a.meta_orders)
+    assert all("child_steps" in m and "drift_increments" in m for m in blob["meta_orders"])
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"fixture_version": 3},
+        {"fixture_version": 0},
+        {"fixture_version": True},
+        {"fixture_version": 2.0},
+        {"informed_accuracy": 0.5},
+        {"informed_accuracy": 1.01},
+        {"informed_accuracy": float("nan")},
+        {"informed_accuracy": True},
+        # Room for v1 (20 + 4 * 10 <= 100) but not for v2's longest windows (20 + 4 * 30).
+        {"fixture_version": 2, "mm": MMParams(n_steps=100)},
+    ],
+)
+def test_fixture_version_and_accuracy_are_refused_outside_their_domain(overrides):
+    with pytest.raises(ValueError):
+        AdverseSelectionParams(**overrides)
