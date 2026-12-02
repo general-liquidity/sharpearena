@@ -113,3 +113,26 @@ To earn it, an agent must, for every observation in the kit:
 The badge names the **contract** version it was earned against (`v1.0`), not the
 package version. It remains valid across additive (non-bumping) changes and must be
 re-earned against a new major.
+
+## 5. Sealed eval set: case review
+
+Case review owner: Tiberiu Toca
+
+A case enters the sealed eval set only with a review record whose reviewer is
+the case review owner named above, with a date, the decision `admit`, and notes
+saying what was checked. The records live in
+`crates/sharpearena-py/python/sharpearena/_sealed_suite/case-reviews.json`, the
+owner's name in `_sealed_suite/governance.json` beside it, and
+`sharpearena.case_review` checks both: a slot without a record, a record by
+anyone else, a future or malformed date, a rejected case left in the set, and a
+slot added after this rule without a review are each refused by code. The eight
+slots the set held when the rule arrived are recorded `unreviewed`, because no
+one reviewed them; a gated sealed run (`require_admission=True`) refuses until
+the owner records an admission for each. A record is an attributable entry in
+this repository, not a signature.
+
+To record a review:
+
+```
+python -m sharpearena.case_review record --file crates/sharpearena-py/python/sharpearena/_sealed_suite/case-reviews.json --slot held_out_00 --reviewer "Tiberiu Toca" --date YYYY-MM-DD --decision admit --notes "..."
+```

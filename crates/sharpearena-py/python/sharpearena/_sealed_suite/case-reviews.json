@@ -1,0 +1,38 @@
+{
+  "schema": "sharpearena.case-reviews.v1",
+  "set_id": "sharpearena-sealed-eval-v1",
+  "cases": [
+    {
+      "slot": "held_out_00",
+      "status": "unreviewed"
+    },
+    {
+      "slot": "held_out_01",
+      "status": "unreviewed"
+    },
+    {
+      "slot": "held_out_02",
+      "status": "unreviewed"
+    },
+    {
+      "slot": "held_out_03",
+      "status": "unreviewed"
+    },
+    {
+      "slot": "held_out_04",
+      "status": "unreviewed"
+    },
+    {
+      "slot": "held_out_05",
+      "status": "unreviewed"
+    },
+    {
+      "slot": "held_out_06",
+      "status": "unreviewed"
+    },
+    {
+      "slot": "held_out_07",
+      "status": "unreviewed"
+    }
+  ]
+}

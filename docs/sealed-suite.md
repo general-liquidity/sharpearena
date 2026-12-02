@@ -123,3 +123,36 @@ same scan for a gated run outside `evaluate_sealed_eval_set`.
   undeclared file as passing. The manifest is the operator's statement of what
   the agent is given; nothing here checks it against the agent's real reach.
 
+## Case review and admission
+
+Every slot of the sealed set has one record in
+`crates/sharpearena-py/python/sharpearena/_sealed_suite/case-reviews.json`
+(`sharpearena.case-reviews.v1`): either `unreviewed`, or a review with the
+reviewer, the date, the decision (`admit` or `reject`) and notes saying what
+was checked. The one person who may admit a case is named in
+`_sealed_suite/governance.json` and in
+[`GOVERNANCE.md`](../crates/sharpearena/GOVERNANCE.md) section 5; a test keeps
+the two the same.
+
+A case is admitted only by a review whose reviewer is that owner and whose
+decision is `admit`. `sharpearena.case_review` refuses, by code, a slot with no
+record (`slot_without_review`), a record for a slot not in the set
+(`review_without_slot`), a reviewer other than the owner
+(`reviewer_not_owner`), a malformed or future date (`invalid_date`), a
+rejected case left in the set (`rejected_case_in_set`), notes under 20
+characters, and a slot added after the rule without a review
+(`new_case_unreviewed`). Every sealed run checks the file. A gated sealed run,
+`evaluate_sealed_eval_set(..., require_admission=True)`, also refuses while
+any case is unadmitted (`cases_not_admitted`), before any episode.
+
+The eight slots the set held when the rule arrived are recorded `unreviewed`.
+Their scenarios come from seeded code written with coding agents, and no person
+has reviewed them, so no review is recorded for them. Until the owner records
+an admission for each (`python -m sharpearena.case_review record ...`), a gated
+sealed run refuses. `python -m sharpearena.case_review status` prints the
+admitted and unreviewed slots and exits 1 while any are unreviewed.
+
+A record is a declared, attributable entry in this repository, like the
+operator decision on a promoted trace. It is not a signature and does not
+authenticate a person.
+

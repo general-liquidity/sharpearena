@@ -237,6 +237,7 @@ def evaluate_sealed_eval_set(
     material_file: Union[str, "os.PathLike[str]"],
     workspace: Union[str, "os.PathLike[str]"],
     context_manifest: Union[str, "os.PathLike[str]"],
+    require_admission: bool = False,
     **kwargs,
 ) -> dict:
     """Grade the sealed (hidden) eval set from its sealed-material file.
@@ -254,6 +255,11 @@ def evaluate_sealed_eval_set(
     fine-tuning data) and SharpeArena's own prompts are scanned for the set's canaries,
     seeds and salt. A hit refuses the run (``context_burned``) naming every path; the
     search is an exact substring match, stated in the scan report.
+
+    The case reviews (:mod:`sharpearena.case_review`) are checked on every run, so a
+    malformed record or a slot without one refuses it. ``require_admission=True`` is the
+    gated form: it also refuses while any sealed case lacks an admission by the owner
+    named in the governance record (``cases_not_admitted``).
 
     Returns ``{"schema", "eval_set_version", "salt_sha256", "results"}``. The salt itself
     never appears in the result, only its SHA-256, which is the commitment an operator
@@ -276,8 +282,12 @@ def evaluate_sealed_eval_set(
             "a sealed run names the agent workspace the material must stay out of",
         )
     material = load_sealed_material(material_file, workspace=workspace)
+    from .case_review import load_case_reviews, require_admitted
     from .context_scan import require_clean_context
 
+    reviews = load_case_reviews()
+    if require_admission:
+        require_admitted(reviews)
     require_clean_context(context_manifest, material)
     return {
         "schema": SEALED_RESULT_SCHEMA,
