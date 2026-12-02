@@ -99,6 +99,23 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   `rank_effect: "none"`. Invalid input is refused with a typed `FillBracketRefused`
   code. Report-only: no score, gate, evidence file or engine path changes. See
   `docs/paper-fill-bracket.md`.
+- py: trace schema `sharpearena.trace/1.1.0`, opt-in. Passing
+  `episode_identity=` to `RolloutTraceWriter` writes a 1.1.0 meta record whose
+  `episode_identity` block holds the fields SharpeVal carried in `meta_extra`
+  (SE-09 decision 1): env kind, lane, mode, reset and native seeds, dataset
+  readback, symbols, `max_weight`, `allow_short`, `env_kwargs`, episode cap,
+  autoreset, episode index, wrapper stack and the reward, observation, decision
+  and action-label conventions. The writer fills `arena_version` and `spec_hash`
+  from the installed package and refuses a declared value that differs. The
+  new `sharpearena.trace_identity` module validates the block's shape,
+  enumerations and replay-free consistency rules, with a typed
+  `IdentityDefect`. Without `episode_identity` the writer emits 1.0.0 exactly
+  as before. In a 1.1.0 trace `meta_extra` may not set `kind`,
+  `schema_version` or `episode_identity`.
+- py: `load_trace_strict` reads both 1.0.0 and 1.1.0, validates a 1.1.0
+  trace's identity block, and refuses any other `schema_version` with
+  `TraceDefect.UNSUPPORTED_SCHEMA_VERSION`. It accepted any non-empty string
+  before.
 
 ### Fixed
 
@@ -154,26 +171,6 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   the same reason instead of exporting a zero reward. Numeric rewards, NaN
   included, pass through unchanged. `load_trace` still skips malformed lines.
   (SE-09 decision 9)
-
-### Added
-
-- py: trace schema `sharpearena.trace/1.1.0`, opt-in. Passing
-  `episode_identity=` to `RolloutTraceWriter` writes a 1.1.0 meta record whose
-  `episode_identity` block holds the fields SharpeVal carried in `meta_extra`
-  (SE-09 decision 1): env kind, lane, mode, reset and native seeds, dataset
-  readback, symbols, `max_weight`, `allow_short`, `env_kwargs`, episode cap,
-  autoreset, episode index, wrapper stack and the reward, observation, decision
-  and action-label conventions. The writer fills `arena_version` and `spec_hash`
-  from the installed package and refuses a declared value that differs. The
-  new `sharpearena.trace_identity` module validates the block's shape,
-  enumerations and replay-free consistency rules, with a typed
-  `IdentityDefect`. Without `episode_identity` the writer emits 1.0.0 exactly
-  as before. In a 1.1.0 trace `meta_extra` may not set `kind`,
-  `schema_version` or `episode_identity`.
-- py: `load_trace_strict` reads both 1.0.0 and 1.1.0, validates a 1.1.0
-  trace's identity block, and refuses any other `schema_version` with
-  `TraceDefect.UNSUPPORTED_SCHEMA_VERSION`. It accepted any non-empty string
-  before.
 
 ### Security
 
