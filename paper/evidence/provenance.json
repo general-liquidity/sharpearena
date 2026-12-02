@@ -220,7 +220,7 @@
     }
   ],
   "digest_convention": "sha256 over file bytes with CRLF collapsed to LF; files containing a NUL byte are hashed verbatim",
-  "generated_at_head": "624b66f1ee88015dc20ee91063a88aba11e6ebe8",
+  "generated_at_head": "f1937881a6e5a4eba4afdb9ae7af145e4376e755",
   "generated_at_head_dirty": false,
   "model_artifact_scope": [
     "paper/evidence/model-artifacts/*.json"
@@ -270,7 +270,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/__init__.py",
-      "sha256": "04ff05b3b7b29771c113c11c5e4f8382a1afa7f5ecdf74545756cfe5193f4365"
+      "sha256": "f8788a4bd76b763b86b320ef3baf58b8ca9ad27ff8643d9b7f4225328e72f5d1"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/_action_validation.py",
@@ -366,7 +366,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/eval_seeds.py",
-      "sha256": "9f0c75c153ef107950a62c23a3438dbfcba98e5187fd3047a48465c6d5c8b64d"
+      "sha256": "1640952a9a33753421fb5324cdb7210a2d8014cd437f1ceb14e800c3258fad6b"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/event_contract.py",
@@ -374,7 +374,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/execution.py",
-      "sha256": "4bbe8579e3c089a0b3078b9304a29770b92cec04c901e1498352c146326fac9a"
+      "sha256": "13a8a79d15aacb0e149ad5eb3c8fb1bd3b1d392cb25fc08319c5a93049fca5bd"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/execution_noise.py",
@@ -478,7 +478,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/metrics.py",
-      "sha256": "cbc2c8b0683a7c8d16cc6531b5c1d65077734499808fc83c060127ad1b6f5fdc"
+      "sha256": "48de2b056158af7762ffa19c4e12e0c47256b4322e759c6803ca5b85cd2c19f5"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/minari_export.py",
@@ -538,7 +538,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/realism.py",
-      "sha256": "cdc23cf67a0f41cb4d3c9a474af1db19afa61fbc970f920fa9a7cf8ce57dde37"
+      "sha256": "6e608a2846664eebcaacfb615ab5a6468c2c7f4ccaea910ca820b4d3a73c0e73"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/regime_eval.py",
@@ -567,6 +567,10 @@
     {
       "path": "crates/sharpearena-py/python/sharpearena/sb3_env.py",
       "sha256": "28ea15f7523ee9b24a5e356a862af6e4f370655a796c4bd621ac4812ba9e487c"
+    },
+    {
+      "path": "crates/sharpearena-py/python/sharpearena/secret_scan.py",
+      "sha256": "8610f90bd656df37e8a5c85d9137c52fd2d80fec710edc11c17f31fbf7c6ba95"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/spaces.py",
@@ -653,6 +657,10 @@
       "sha256": "ecde3a2308661c26922a54263d7dae558b9fa326648270b93919d0485e4a1277"
     },
     {
+      "path": "crates/sharpearena/examples/ladder-report.rs",
+      "sha256": "dae1eca884f57e20b5f58eb620d9e9d09a6c574e28ee9dbec768fcbd216f5097"
+    },
+    {
       "path": "crates/sharpearena/examples/score-a-trajectory.rs",
       "sha256": "d5cca9bbdf9a95aea762c34c10bf7d475ce46e9b213a29c10bfd748f4c59be51"
     },
@@ -681,12 +689,16 @@
       "sha256": "2bf68842efc536d3b7aff3da950f0057bde234841073aea9990f8acb81f17413"
     },
     {
+      "path": "crates/sharpearena/src/ladder.rs",
+      "sha256": "b65d8ce1bc434419424cfbb8a3e2136070f7a3929b5f0682b1cec13fb18bef21"
+    },
+    {
       "path": "crates/sharpearena/src/leaderboard_ci.rs",
       "sha256": "398f42a98287691b8df2fbb7a92200532d992c17d3f7f7279a2ea8ebdb1c293c"
     },
     {
       "path": "crates/sharpearena/src/lib.rs",
-      "sha256": "83f3079672125d0127455d002d00ded79a3917f891077d6adcf5a7436148ea5f"
+      "sha256": "54c1d51f36d39b54109e8f0a44b33329ea67e5a1546a3cc875f19a0ab22a0f55"
     },
     {
       "path": "crates/sharpearena/src/lob_market.rs",
@@ -745,8 +757,16 @@
       "sha256": "2329e8bfff822cfdd8384b56b7510ac9ed88cc8c36d4878f26fb38d9c8294c55"
     },
     {
+      "path": "crates/sharpearena/tests/hidden_index_independence.rs",
+      "sha256": "b17db17712e419118d0d3ce01b19bba32c13128cb526afa93c79676b307e0b26"
+    },
+    {
       "path": "crates/sharpearena/tests/kernel_properties.rs",
       "sha256": "fce4553cd08d6d71b2b7ef25644dfbdf1a33f48ed757a7a39fd317c3786ddd64"
+    },
+    {
+      "path": "crates/sharpearena/tests/ladder_gate.rs",
+      "sha256": "58d432c05369b7210ea1baafa8f317a1d9f9a057e244920a97f4e850c05c5869"
     },
     {
       "path": "crates/sharpearena/tests/numeric_json.rs",
@@ -759,6 +779,10 @@
     {
       "path": "crates/sharpearena/tests/spec_dependency_contract.rs",
       "sha256": "e9e88b39b4539fbe81879909f4dc1634f62c2cfb6ba50f3ef0624815eba4d651"
+    },
+    {
+      "path": "crates/sharpearena/tests/window_cards.rs",
+      "sha256": "2e0ee586aa1f4ebf5d4f6ece60182fc7b436f1b7ff50e9af7877068b99bfaac2"
     },
     {
       "path": "npm/sharpearena/bench/throughput.js",
@@ -1070,6 +1094,6 @@
     "paper/refs.bib"
   ],
   "source_snapshot_scope_note": "Globs are expanded from the repository root; any path with a component in source_snapshot_excludes is skipped, so build outputs and virtual environments are not part of the source snapshot.",
-  "source_snapshot_sha256": "ecde5ea48b99858db19dd521a4221ed9c878f2f32a99dff08d42d1fe74520abe",
+  "source_snapshot_sha256": "5a7208961c12dac30c795dda418464ea10592cd7e461b7450511ea5c219019d8",
   "validator": "paper/src/check-provenance.py"
 }
