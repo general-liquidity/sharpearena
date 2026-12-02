@@ -43,8 +43,10 @@ pub use scenario_gen::{
 
 pub mod ladder;
 pub use ladder::{
-    run_ladder, sealed_ladder_sets, HeadroomRow, LadderReport, LadderSetError, LadderSpec,
-    OrderRule, Rung, Verdict, CI_SET_STARTS, LADDER_PROTOCOL,
+    place_candidate, run_ladder, sealed_ladder_sets, BaselineRole, BaselineRow,
+    BaselineRungsReport, CandidatePlacement, CandidatePolicy, HeadroomRow, LadderReport,
+    LadderSetError, LadderSpec, OrderRule, Rung, Verdict, BASELINE_ANCHORS,
+    BASELINE_RUNGS_PROTOCOL, CI_SET_STARTS, LADDER_PROTOCOL,
 };
 
 // --- Information-disclosure difficulty (the axis orthogonal to the regime tiers) -----------

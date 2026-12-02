@@ -54,6 +54,17 @@
 //! position on a set, or the two rungs earned identical rewards on every scenario of a
 //! set, the rule reads [`Verdict::NoPower`].
 //!
+//! ## Baseline rungs for a candidate
+//!
+//! [`place_candidate`] runs a candidate strategy beside three rungs on every scenario of
+//! the same sets: `flat` as nop, `reference`, and `regime_oracle` as the informed row. It
+//! reports the candidate's paired gap to nop and to reference, and its share of the
+//! nop-to-reference distance. Only nop and reference are anchors ([`BASELINE_ANCHORS`]).
+//! The informed row is reported, with the same [`HeadroomRow`] as the ladder, and labelled
+//! `not_a_score_anchor`; no placement figure reads it. A candidate position that is not
+//! finite or lies outside `[-1, 1]` refuses the placement with a reason, and the three
+//! baseline rows are still reported.
+//!
 //! [`MarketClearing`]: crate::MarketClearing
 
 use serde::Serialize;
@@ -397,14 +408,20 @@ struct Episode {
     traded: bool,
 }
 
-fn run_episode(rung: Rung, data: &Dataset, trending: Option<&[Vec<bool>]>, seed: u64) -> Episode {
+/// A per-symbol decision: `(symbol, bar, returns before the bar)` to a position, or `None`
+/// to abort the episode.
+type Decide<'a> = dyn FnMut(usize, usize, &[f64]) -> Option<f64> + 'a;
+
+/// Run one episode through [`MarketClearing`], asking `decide(symbol, t, returns)` for a
+/// position per symbol and bar from that symbol's returns before `t`. `None` from
+/// `decide` aborts the episode.
+fn run_decisions(data: &Dataset, decide: &mut Decide<'_>) -> Option<Episode> {
     let n_sym = data.closes.len();
     let closes: Vec<&Vec<f64>> = data.closes.values().collect();
     let mut market = MarketClearing::from_dataset(data, 1, LADDER_CAPITAL);
     let params = MarketParams::default();
     let start = market.start_bar();
     let mut history: Vec<Vec<f64>> = closes.iter().map(|c| c[..start].to_vec()).collect();
-    let mut coin = SplitMix64::new(seed ^ RANDOM_SALT);
     let mut sum = 0.0;
     let mut steps = 0usize;
     let mut traded = false;
@@ -414,36 +431,7 @@ fn run_episode(rung: Rung, data: &Dataset, trending: Option<&[Vec<bool>]>, seed:
         for (s, weight) in weights.iter_mut().enumerate() {
             let h = &history[s];
             let returns: Vec<f64> = (1..h.len()).map(|k| h[k] / h[k - 1] - 1.0).collect();
-            let last = returns.last().copied().unwrap_or(0.0);
-            let position = match rung {
-                Rung::Flat => 0.0,
-                Rung::Random => {
-                    if coin.next_unit() < 0.5 {
-                        1.0
-                    } else {
-                        -1.0
-                    }
-                }
-                Rung::BuyAndHold => 1.0,
-                Rung::Momentum => lag_two_forecast_sign(0.0, 1.0, last),
-                Rung::Reference => {
-                    let tail = &returns[returns.len().saturating_sub(REFERENCE_LOOKBACK)..];
-                    let (mean, lag_two) = estimate_lag_two(tail);
-                    lag_two_forecast_sign(mean, lag_two, last)
-                }
-                Rung::RegimeOracle => {
-                    // The decision fills at `t` and earns the move into `t + 1`.
-                    let in_trend = trending
-                        .and_then(|flags| flags[s].get(t + 1).copied())
-                        .unwrap_or(false);
-                    let (mean, lag_two) = if in_trend {
-                        (TREND_MEAN, TREND_LAG_TWO)
-                    } else {
-                        (WHIPSAW_MEAN, WHIPSAW_LAG_TWO)
-                    };
-                    lag_two_forecast_sign(mean, lag_two, last)
-                }
-            };
+            let position = decide(s, t, &returns)?;
             if position != 0.0 {
                 traded = true;
             }
@@ -456,9 +444,82 @@ fn run_episode(rung: Rung, data: &Dataset, trending: Option<&[Vec<bool>]>, seed:
             history[s].push(*mid);
         }
     }
-    Episode {
+    Some(Episode {
         mean_reward: if steps > 0 { sum / steps as f64 } else { 0.0 },
         traded,
+    })
+}
+
+fn run_episode(rung: Rung, data: &Dataset, trending: Option<&[Vec<bool>]>, seed: u64) -> Episode {
+    let mut coin = SplitMix64::new(seed ^ RANDOM_SALT);
+    let mut decide = |s: usize, t: usize, returns: &[f64]| -> Option<f64> {
+        let last = returns.last().copied().unwrap_or(0.0);
+        Some(match rung {
+            Rung::Flat => 0.0,
+            Rung::Random => {
+                if coin.next_unit() < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            Rung::BuyAndHold => 1.0,
+            Rung::Momentum => lag_two_forecast_sign(0.0, 1.0, last),
+            Rung::Reference => {
+                let tail = &returns[returns.len().saturating_sub(REFERENCE_LOOKBACK)..];
+                let (mean, lag_two) = estimate_lag_two(tail);
+                lag_two_forecast_sign(mean, lag_two, last)
+            }
+            Rung::RegimeOracle => {
+                // The decision fills at `t` and earns the move into `t + 1`.
+                let in_trend = trending
+                    .and_then(|flags| flags[s].get(t + 1).copied())
+                    .unwrap_or(false);
+                let (mean, lag_two) = if in_trend {
+                    (TREND_MEAN, TREND_LAG_TWO)
+                } else {
+                    (WHIPSAW_MEAN, WHIPSAW_LAG_TWO)
+                };
+                lag_two_forecast_sign(mean, lag_two, last)
+            }
+        })
+    };
+    // A rung always decides, so the episode always completes.
+    run_decisions(data, &mut decide).unwrap_or(Episode {
+        mean_reward: f64::NAN,
+        traded: false,
+    })
+}
+
+/// True when the shipped generator's closes equal the regime port's bit for bit.
+fn port_reproduces(scenario: &ScenarioSpec, data: &Dataset, port_closes: &[Vec<f64>]) -> bool {
+    let shipped: Vec<&Vec<f64>> = data.closes.values().collect();
+    scenario.distribution_mode == DistributionMode::RegimeShift
+        && shipped.len() == port_closes.len()
+        && shipped.iter().zip(port_closes).all(|(a, b)| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b.iter())
+                    .all(|(x, y)| x.to_bits() == y.to_bits())
+        })
+}
+
+fn mean_of(values: &[f64]) -> f64 {
+    if values.is_empty() {
+        f64::NAN
+    } else {
+        values.iter().sum::<f64>() / values.len() as f64
+    }
+}
+
+/// The headroom row from per-set mean `regime_oracle - reference` gaps.
+fn headroom_row(per_set_mean_gap: Vec<f64>, told_everywhere: bool) -> HeadroomRow {
+    HeadroomRow {
+        label: "regime_information_headroom",
+        anchor: "not_a_score_anchor",
+        mean_gap: told_everywhere.then(|| mean_of(&per_set_mean_gap)),
+        per_set_mean_gap,
+        note: "regime_oracle minus reference in mean per-bar reward; both call                lag_two_forecast_sign, so the gap is the value of the regime facts,                not of a different policy",
     }
 }
 
@@ -536,15 +597,7 @@ pub fn run_ladder_with(
         for seed in start..start.saturating_add(spec.set_size) {
             let data = generate(&scenario, seed);
             let (port_closes, trending) = regime_shift_port(spec.n_symbols, spec.n_days, seed);
-            let shipped: Vec<&Vec<f64>> = data.closes.values().collect();
-            let reproduces = scenario.distribution_mode == DistributionMode::RegimeShift
-                && shipped.len() == port_closes.len()
-                && shipped.iter().zip(&port_closes).all(|(a, b)| {
-                    a.len() == b.len()
-                        && a.iter()
-                            .zip(b.iter())
-                            .all(|(x, y)| x.to_bits() == y.to_bits())
-                });
+            let reproduces = port_reproduces(&scenario, &data, &port_closes);
             port_ok &= reproduces;
             let told = reproduces.then_some(trending.as_slice());
             for rung in Rung::ALL {
@@ -562,18 +615,14 @@ pub fn run_ladder_with(
         });
     }
 
-    let mean = |v: &[f64]| {
-        if v.is_empty() {
-            f64::NAN
-        } else {
-            v.iter().sum::<f64>() / v.len() as f64
-        }
-    };
     let rungs = Rung::ALL
         .iter()
         .map(|rung| RungRow {
             rung: *rung,
-            per_set_mean_reward: rewards.iter().map(|set| mean(&set[rung.index()])).collect(),
+            per_set_mean_reward: rewards
+                .iter()
+                .map(|set| mean_of(&set[rung.index()]))
+                .collect(),
         })
         .collect();
 
@@ -642,19 +691,11 @@ pub fn run_ladder_with(
                 .zip(&set[Rung::Reference.index()])
                 .map(|(o, r)| o - r)
                 .collect();
-            mean(&gaps)
+            mean_of(&gaps)
         })
         .collect();
     let told_everywhere = !sets.is_empty() && sets.iter().all(|set| set.port_reproduces_generator);
-    let headroom = HeadroomRow {
-        label: "regime_information_headroom",
-        anchor: "not_a_score_anchor",
-        mean_gap: told_everywhere.then(|| mean(&headroom_gaps)),
-        per_set_mean_gap: headroom_gaps,
-        note: "regime_oracle minus reference in mean per-bar reward; both call \
-               lag_two_forecast_sign, so the gap is the value of the regime facts, \
-               not of a different policy",
-    };
+    let headroom = headroom_row(headroom_gaps, told_everywhere);
 
     let passed = !rules.is_empty() && rules.iter().all(|rule| rule.verdict == Verdict::Pass);
     LadderReport {
@@ -664,6 +705,217 @@ pub fn run_ladder_with(
         rules,
         headroom,
         passed,
+    }
+}
+
+// --- Baseline rungs for a candidate ----------------------------------------------------------
+
+/// Version label of the baseline-rungs report.
+pub const BASELINE_RUNGS_PROTOCOL: &str = "sharpearena.baseline-rungs.v1";
+
+/// The rows a placement may be read against. The informed row is not one of them.
+pub const BASELINE_ANCHORS: [BaselineRole; 2] = [BaselineRole::Nop, BaselineRole::Reference];
+
+/// A candidate strategy for [`place_candidate`]: given one symbol's returns before the bar
+/// its position fills on (oldest first), the position for that symbol in `[-1, 1]`. It
+/// decides on the same lag-two timing as every rung.
+pub type CandidatePolicy<'a> = &'a dyn Fn(&[f64]) -> f64;
+
+/// What a row of the baseline-rungs report is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BaselineRole {
+    /// Doing nothing: the `flat` rung.
+    Nop,
+    /// The `reference` rung.
+    Reference,
+    /// The strategy being placed.
+    Candidate,
+    /// The `regime_oracle` rung, which is told the regime. Headroom only.
+    Informed,
+}
+
+/// One row: a role's mean per-bar reward on each set.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BaselineRow {
+    pub role: BaselineRole,
+    /// The ladder rung behind the row; `None` for the candidate.
+    pub rung: Option<Rung>,
+    pub per_set_mean_reward: Vec<f64>,
+    /// `"score_anchor"` for nop and reference, `"measured"` for the candidate and
+    /// `"not_a_score_anchor"` for the informed row.
+    pub anchor: &'static str,
+}
+
+/// Where the candidate sits between the anchors, or why it was not placed.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum CandidatePlacement {
+    Measured {
+        /// Mean per-scenario `candidate - nop`, per set; scenarios are paired.
+        per_set_gap_to_nop: Vec<f64>,
+        /// Mean per-scenario `candidate - reference`, per set.
+        per_set_gap_to_reference: Vec<f64>,
+        /// `(candidate - nop) / (reference - nop)` in mean reward, per set: 0 at nop and 1
+        /// at reference. `None` on a set where reference does not beat nop, because the
+        /// scale has no length there. The informed row never enters it.
+        per_set_reference_share: Vec<Option<f64>>,
+    },
+    Refused {
+        reason: String,
+    },
+}
+
+/// The nop, reference, candidate and informed rows on the same scenarios, the candidate's
+/// placement against nop and reference, and the informed headroom.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BaselineRungsReport {
+    pub protocol: &'static str,
+    pub spec: LadderSpec,
+    pub sets: Vec<SetRow>,
+    /// Nop, reference, candidate (only when measured) and informed, in that order.
+    pub rows: Vec<BaselineRow>,
+    pub anchors: [BaselineRole; 2],
+    pub placement: CandidatePlacement,
+    /// `regime_oracle - reference`, labelled `not_a_score_anchor`.
+    pub headroom: HeadroomRow,
+}
+
+/// Measure nop, reference, the candidate and the informed rung on every scenario of the
+/// sets starting at `set_starts`, through the shipped generator.
+pub fn place_candidate(
+    spec: &LadderSpec,
+    set_starts: &[u64],
+    candidate: CandidatePolicy<'_>,
+) -> BaselineRungsReport {
+    place_candidate_with(spec, set_starts, candidate, &generate_scenario)
+}
+
+/// [`place_candidate`] with the scenario generator injected.
+#[doc(hidden)]
+pub fn place_candidate_with(
+    spec: &LadderSpec,
+    set_starts: &[u64],
+    candidate: CandidatePolicy<'_>,
+    generate: &dyn Fn(&ScenarioSpec, u64) -> Dataset,
+) -> BaselineRungsReport {
+    const MEASURED: [(BaselineRole, Rung); 3] = [
+        (BaselineRole::Nop, Rung::Flat),
+        (BaselineRole::Reference, Rung::Reference),
+        (BaselineRole::Informed, Rung::RegimeOracle),
+    ];
+    let scenario = spec.scenario_spec();
+    // rewards[set][column][scenario]; columns 0..3 follow MEASURED, column 3 the candidate.
+    let mut rewards: Vec<[Vec<f64>; 4]> = Vec::with_capacity(set_starts.len());
+    let mut sets = Vec::with_capacity(set_starts.len());
+    let mut refusal = None;
+    if set_starts.is_empty() || spec.set_size == 0 {
+        refusal = Some("no scenarios to measure on".to_string());
+    }
+    for &start in set_starts {
+        let mut columns: [Vec<f64>; 4] = Default::default();
+        let mut port_ok = true;
+        for seed in start..start.saturating_add(spec.set_size) {
+            let data = generate(&scenario, seed);
+            let (port_closes, trending) = regime_shift_port(spec.n_symbols, spec.n_days, seed);
+            let reproduces = port_reproduces(&scenario, &data, &port_closes);
+            port_ok &= reproduces;
+            let told = reproduces.then_some(trending.as_slice());
+            for (column, (_, rung)) in MEASURED.iter().enumerate() {
+                columns[column].push(run_episode(*rung, &data, told, seed).mean_reward);
+            }
+            let mut decide = |_s: usize, _t: usize, returns: &[f64]| -> Option<f64> {
+                let position = candidate(returns);
+                (position.is_finite() && (-1.0..=1.0).contains(&position)).then_some(position)
+            };
+            match run_decisions(&data, &mut decide) {
+                Some(episode) => columns[3].push(episode.mean_reward),
+                None => {
+                    refusal.get_or_insert_with(|| {
+                        format!(
+                            "the candidate gave a position that is not finite or outside \
+                             [-1, 1] on seed {seed}"
+                        )
+                    });
+                }
+            }
+        }
+        rewards.push(columns);
+        sets.push(SetRow {
+            start_seed: start,
+            count: spec.set_size,
+            port_reproduces_generator: port_ok,
+        });
+    }
+
+    let row = |column: usize, role: BaselineRole, rung: Option<Rung>, anchor| BaselineRow {
+        role,
+        rung,
+        per_set_mean_reward: rewards.iter().map(|set| mean_of(&set[column])).collect(),
+        anchor,
+    };
+    let mut rows = vec![
+        row(0, BaselineRole::Nop, Some(Rung::Flat), "score_anchor"),
+        row(
+            1,
+            BaselineRole::Reference,
+            Some(Rung::Reference),
+            "score_anchor",
+        ),
+    ];
+    let placement = match refusal {
+        Some(reason) => CandidatePlacement::Refused { reason },
+        None => {
+            rows.push(row(3, BaselineRole::Candidate, None, "measured"));
+            let paired = |other: usize| -> Vec<f64> {
+                rewards
+                    .iter()
+                    .map(|set| {
+                        let gaps: Vec<f64> =
+                            set[3].iter().zip(&set[other]).map(|(c, o)| c - o).collect();
+                        mean_of(&gaps)
+                    })
+                    .collect()
+            };
+            let per_set_reference_share = rewards
+                .iter()
+                .map(|set| {
+                    let nop = mean_of(&set[0]);
+                    let length = mean_of(&set[1]) - nop;
+                    let share = (mean_of(&set[3]) - nop) / length;
+                    (length > 0.0 && share.is_finite()).then_some(share)
+                })
+                .collect();
+            CandidatePlacement::Measured {
+                per_set_gap_to_nop: paired(0),
+                per_set_gap_to_reference: paired(1),
+                per_set_reference_share,
+            }
+        }
+    };
+    rows.push(row(
+        2,
+        BaselineRole::Informed,
+        Some(Rung::RegimeOracle),
+        "not_a_score_anchor",
+    ));
+
+    let headroom_gaps: Vec<f64> = rewards
+        .iter()
+        .map(|set| {
+            let gaps: Vec<f64> = set[2].iter().zip(&set[1]).map(|(o, r)| o - r).collect();
+            mean_of(&gaps)
+        })
+        .collect();
+    let told_everywhere = !sets.is_empty() && sets.iter().all(|set| set.port_reproduces_generator);
+    BaselineRungsReport {
+        protocol: BASELINE_RUNGS_PROTOCOL,
+        spec: spec.clone(),
+        sets,
+        rows,
+        anchors: BASELINE_ANCHORS,
+        placement,
+        headroom: headroom_row(headroom_gaps, told_everywhere),
     }
 }
 
