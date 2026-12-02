@@ -98,14 +98,21 @@ def test_sealed_grading_refuses_without_its_material(tmp_path) -> None:
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     with pytest.raises(SealedMaterialRefused) as exc:
-        evaluate_sealed_eval_set(material_file=tmp_path / "absent.json", workspace=workspace)
+        evaluate_sealed_eval_set(
+            material_file=tmp_path / "absent.json",
+            workspace=workspace,
+            context_manifest=tmp_path / "absent-context.json",
+        )
     assert exc.value.code == "material_unreadable"
     # A salt passed as a value is refused, set or unset: the realistic way the wrong salt
     # arrives is an inherited environment variable or a committed constant.
     for value in (None, b"", _salt(), os.environ.get("SHARPEARENA_SALT_THAT_IS_NOT_SET")):
         with pytest.raises(SealedMaterialRefused) as exc:
             evaluate_sealed_eval_set(
-                material_file=tmp_path / "absent.json", workspace=workspace, salt=value
+                material_file=tmp_path / "absent.json",
+                workspace=workspace,
+                context_manifest=tmp_path / "absent-context.json",
+                salt=value,
             )
         assert exc.value.code == "salt_custody"
     with pytest.raises(TypeError):
@@ -113,7 +120,9 @@ def test_sealed_grading_refuses_without_its_material(tmp_path) -> None:
     # A real run always has an agent, so the workspace check cannot be switched off.
     with pytest.raises(SealedMaterialRefused) as exc:
         evaluate_sealed_eval_set(
-            material_file=_material_file(tmp_path, _salt()), workspace=None
+            material_file=_material_file(tmp_path, _salt()),
+            workspace=None,
+            context_manifest=tmp_path / "absent-context.json",
         )
     assert exc.value.code == "workspace_required"
 
@@ -122,9 +131,20 @@ def test_the_sealed_workflow_writes_only_the_hash(tmp_path) -> None:
     salt = _salt()
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    (workspace / "prompt.md").write_text("Return one Decision.")
+    manifest = workspace / "context.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": "sharpearena.context-manifest.v1",
+                "inputs": [{"kind": "prompt", "path": "prompt.md"}],
+            }
+        )
+    )
     result = evaluate_sealed_eval_set(
         material_file=_material_file(tmp_path, salt),
         workspace=workspace,
+        context_manifest=manifest,
         n_symbols=2,
         n_days=40,
         max_steps=8,

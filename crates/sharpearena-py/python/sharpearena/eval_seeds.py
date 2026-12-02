@@ -236,6 +236,7 @@ def evaluate_sealed_eval_set(
     *,
     material_file: Union[str, "os.PathLike[str]"],
     workspace: Union[str, "os.PathLike[str]"],
+    context_manifest: Union[str, "os.PathLike[str]"],
     **kwargs,
 ) -> dict:
     """Grade the sealed (hidden) eval set from its sealed-material file.
@@ -247,6 +248,12 @@ def evaluate_sealed_eval_set(
     constant, a prompt or an inherited environment variable, and nothing here could tell.
     A missing, unreadable or altered material file is refused by code before anything runs,
     so there is no fallback to the public set.
+
+    Before any episode runs, every input declared in ``context_manifest``
+    (:mod:`sharpearena.context_scan`: prompts, few-shot examples, retrieval, memory,
+    fine-tuning data) and SharpeArena's own prompts are scanned for the set's canaries,
+    seeds and salt. A hit refuses the run (``context_burned``) naming every path; the
+    search is an exact substring match, stated in the scan report.
 
     Returns ``{"schema", "eval_set_version", "salt_sha256", "results"}``. The salt itself
     never appears in the result, only its SHA-256, which is the commitment an operator
@@ -269,6 +276,9 @@ def evaluate_sealed_eval_set(
             "a sealed run names the agent workspace the material must stay out of",
         )
     material = load_sealed_material(material_file, workspace=workspace)
+    from .context_scan import require_clean_context
+
+    require_clean_context(context_manifest, material)
     return {
         "schema": SEALED_RESULT_SCHEMA,
         "eval_set_version": EVAL_SET_VERSION,
