@@ -12,6 +12,14 @@ a positive score (and, symmetrically, makes a negative score worse), so a cheape
 the same edge ranks above an expensive one — but no amount of frugality can manufacture
 edge that the kernel did not credit.
 
+:meth:`RunMetrics.behaviour_diagnostics` adds a report-only behaviour panel: the effective
+number of names (``1 / HHI`` of absolute weights) and the cash weight, per step and per
+episode. It is a separate report under its own schema, it never enters :meth:`to_dict` or
+:func:`cost_adjusted_score`, and it reads the weights :meth:`RunMetrics.record_step` already
+receives. A closet indexer, a book spread across nearly the whole universe with small tilts,
+shows an effective number of names close to the universe size; a return earned while
+mostly in cash shows a high cash weight.
+
 Determinism: this module never reads a wall clock. ``time_to_decision`` durations are
 accepted as inputs (seconds), so a replay reproduces the same metrics.
 """
@@ -44,6 +52,7 @@ class RunMetrics:
         self._navs: list[float] = []
         self._returns: list[float] = []
         self._prev_weights: Optional[np.ndarray] = None
+        self._behaviour: list[dict] = []
         self.realized_return = 0.0
         self.max_drawdown = 0.0
         self.volatility = 0.0
@@ -81,6 +90,7 @@ class RunMetrics:
             prev = self._navs[-1] if self._navs else 1.0
             self._navs.append(prev * (1.0 + float(reward)))
             self._returns.append(float(reward))
+        self._behaviour.append(_behaviour_row(weights))
         if weights is not None:
             w = np.asarray(weights, dtype=float).ravel()
             base = (
@@ -134,6 +144,46 @@ class RunMetrics:
             else 0.0
         )
 
+    def behaviour_diagnostics(self) -> dict:
+        """The report-only behaviour panel: per-step rows and an episode summary.
+
+        Each step row has a ``status``: ``"ok"``, ``"no_position"`` (finite weights, all
+        zero, so concentration is undefined and the cash weight is 1), ``"missing"`` (no
+        weights were recorded) or ``"non_finite"``. ``effective_names`` and
+        ``breadth_share`` are ``None`` unless the status is ``"ok"``; ``cash_weight`` is
+        ``None`` for ``"missing"`` and ``"non_finite"``. Nothing unknown is read as zero.
+
+        The summary means are ``None`` unless every step's weights were recorded and finite
+        (``complete``), so a mean over part of an episode never stands for the whole. The
+        effective-names mean is over ``"ok"`` steps only and says how many there were.
+        """
+        rows = [dict(row) for row in self._behaviour]
+        counts = {
+            status: sum(1 for row in rows if row["status"] == status)
+            for status in ("ok", "no_position", "missing", "non_finite")
+        }
+        complete = bool(rows) and counts["missing"] == 0 and counts["non_finite"] == 0
+
+        def mean(key: str) -> Optional[float]:
+            values = [row[key] for row in rows if row[key] is not None]
+            if not complete or not values:
+                return None
+            return float(np.mean(values))
+
+        return {
+            "schema": BEHAVIOUR_SCHEMA,
+            "role": "report_only_not_scored",
+            "steps": rows,
+            "summary": {
+                "steps": len(rows),
+                "complete": complete,
+                **{f"steps_{status}": n for status, n in counts.items()},
+                "mean_effective_names": mean("effective_names"),
+                "mean_breadth_share": mean("breadth_share"),
+                "mean_cash_weight": mean("cash_weight"),
+            },
+        }
+
     def to_dict(self) -> dict:
         return {
             "steps": self.steps,
@@ -154,6 +204,52 @@ class RunMetrics:
             "turnover": self.turnover,
             "cost_drag": self.turnover * _DEFAULT_FEE_RATE,
         }
+
+
+BEHAVIOUR_SCHEMA = "sharpearena.behaviour-diagnostics.v1"
+
+
+def _behaviour_row(weights: Optional[Sequence[float]]) -> dict:
+    """One step of the behaviour panel from the target weights, failing closed.
+
+    ``gross`` is the sum of absolute weights; ``cash_weight = 1 - gross`` is the share of
+    capital in no position, long or short (negative when levered). ``effective_names`` is
+    ``1 / sum(p_i^2)`` with ``p_i = |w_i| / gross``, between 1 (one name) and the number of
+    names (an equal-weight book), and ``breadth_share`` divides it by that number.
+    """
+    if weights is None:
+        return _empty_row("missing")
+    w = np.asarray(weights, dtype=float).ravel()
+    if w.size == 0:
+        return _empty_row("missing")
+    if not np.all(np.isfinite(w)):
+        return _empty_row("non_finite")
+    a = np.abs(w)
+    gross = float(a.sum())
+    if gross == 0.0:
+        row = _empty_row("no_position")
+        row["cash_weight"] = 1.0
+        row["n_names"] = int(w.size)
+        return row
+    p = a / gross
+    effective = float(1.0 / np.sum(p * p))
+    return {
+        "status": "ok",
+        "n_names": int(w.size),
+        "effective_names": effective,
+        "breadth_share": effective / w.size,
+        "cash_weight": 1.0 - gross,
+    }
+
+
+def _empty_row(status: str) -> dict:
+    return {
+        "status": status,
+        "n_names": None,
+        "effective_names": None,
+        "breadth_share": None,
+        "cash_weight": None,
+    }
 
 
 # Default per-unit cost weights. ``invalid`` is punished hardest (a malformed decision is a
@@ -201,6 +297,7 @@ def cost_adjusted_score(
 
 
 __all__ = [
+    "BEHAVIOUR_SCHEMA",
     "RunMetrics",
     "cost_adjusted_score",
 ]
