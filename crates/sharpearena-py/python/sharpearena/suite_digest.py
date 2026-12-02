@@ -94,8 +94,15 @@ def pinned_suite_digest(text: Optional[str] = None) -> str:
         text = resources.files("sharpearena").joinpath(_DATA, SUITE_PIN_FILE).read_text(
             encoding="utf-8"
         )
-    row = json.loads(text)
-    if row.get("schema") != SUITE_DIGEST_SCHEMA or not isinstance(row.get("suite_digest"), str):
+    try:
+        row = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise SuiteDigestStale(f"{SUITE_PIN_FILE} is not JSON: {exc.msg}") from exc
+    if (
+        not isinstance(row, dict)
+        or row.get("schema") != SUITE_DIGEST_SCHEMA
+        or not isinstance(row.get("suite_digest"), str)
+    ):
         raise SuiteDigestStale(f"{SUITE_PIN_FILE} is not a {SUITE_DIGEST_SCHEMA} pin")
     return row["suite_digest"]
 
