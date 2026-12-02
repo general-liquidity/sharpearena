@@ -267,6 +267,39 @@ def test_writer_output_validates_and_records_the_tree(tree: Path) -> None:
     assert checked.returncode == 0, checked.stdout
 
 
+def test_a_pull_request_check_writes_and_validates_outside_the_tree(
+    tree: Path, tmp_path: Path
+) -> None:
+    """CI regenerates into a temporary file on pull requests and pushes to main, so no
+    pull request has to commit the manifest. The committed manifest stays out of the
+    artifact scope wherever the writer writes, and the tree stays clean."""
+    _make_and_commit(tree)
+    committed = (tree / "paper" / "evidence" / "provenance.json").read_bytes()
+    (tree / "crates" / "demo" / "src" / "lib.rs").write_bytes(b"pub fn two() -> u8 { 2 }\n")
+    _git(tree, "commit", "--quiet", "-am", "a change after the last binding")
+    assert _run("check-provenance.py", tree).returncode == 1
+
+    out = tmp_path / "regenerated" / "provenance.json"
+    env = dict(os.environ, SHARPEARENA_PROVENANCE_ROOT=str(tree))
+    made = subprocess.run(
+        [sys.executable, str(PAPER_SRC / "make-provenance.py"), "--out", str(out)],
+        capture_output=True, check=False, text=True, env=env,
+    )
+    assert made.returncode == 0, made.stderr
+    manifest = json.loads(out.read_text(encoding="utf-8"))
+    assert "paper/evidence/provenance.json" not in {
+        item["path"] for item in manifest["artifacts"]
+    }
+    assert manifest["generated_at_head_dirty"] is False
+    assert (tree / "paper" / "evidence" / "provenance.json").read_bytes() == committed
+
+    checked = subprocess.run(
+        [sys.executable, str(PAPER_SRC / "check-provenance.py"), "--manifest", str(out)],
+        capture_output=True, check=False, text=True, env=env,
+    )
+    assert checked.returncode == 0, checked.stdout
+
+
 def test_checker_catches_an_edited_source_and_an_unrecorded_one(tree: Path) -> None:
     _make_and_commit(tree)
 
