@@ -12,6 +12,7 @@ exactly the rules the writer applied.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -40,7 +41,19 @@ from provenance_common import (
 )
 
 ROOT = repo_root()
-OUT = ROOT / "paper" / "evidence" / "provenance.json"
+MANIFEST = ROOT / "paper" / "evidence" / "provenance.json"
+
+ARGUMENTS = argparse.ArgumentParser(description="Write the provenance manifest.")
+ARGUMENTS.add_argument(
+    "--out",
+    type=Path,
+    default=MANIFEST,
+    help=(
+        "write here instead of the committed manifest path; CI uses a temporary file "
+        "so a pull request is checked without committing the manifest"
+    ),
+)
+OUT = ARGUMENTS.parse_args().out.resolve()
 
 EXCLUDES = frozenset(EXCLUDED_DIR_NAMES)
 
@@ -93,7 +106,8 @@ def model_artifact_records(paths: list[Path]) -> list[dict]:
 source_records = records(files(SOURCE_SCOPE))
 snapshot = snapshot_digest(source_records)
 
-artifacts = records([path for path in files(ARTIFACT_SCOPE) if path != OUT])
+# The committed manifest is never its own artifact, wherever this run writes.
+artifacts = records([path for path in files(ARTIFACT_SCOPE) if path != MANIFEST])
 model_artifacts = model_artifact_records(files(MODEL_ARTIFACT_SCOPE))
 
 head = head_commit(ROOT)
@@ -126,8 +140,9 @@ manifest = {
     "artifacts": artifacts,
     "model_artifacts": model_artifacts,
 }
-write_atomic(OUT, json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+OUT.parent.mkdir(parents=True, exist_ok=True)
+write_atomic(OUT,json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 print(
-    f"wrote {OUT.relative_to(ROOT)}: {len(source_records)} sources, "
+    f"wrote {OUT}: {len(source_records)} sources, "
     f"{len(artifacts)} artifacts, {len(model_artifacts)} model artifact manifests"
 )
