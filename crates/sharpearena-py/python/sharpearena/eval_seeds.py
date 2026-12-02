@@ -229,7 +229,10 @@ def evaluate_eval_set(
     return out
 
 
-SEALED_RESULT_SCHEMA = "sharpearena.sealed-eval-result.v1"
+#: v2 names the suite digest and the engine's SPEC_HASH, carries the set's canary marker,
+#: the case admissions and the context scan. v1 (schema, eval_set_version, salt_sha256,
+#: results) is no longer produced; no committed evidence holds a v1 record.
+SEALED_RESULT_SCHEMA = "sharpearena.sealed-eval-result.v2"
 
 
 def evaluate_sealed_eval_set(
@@ -261,12 +264,24 @@ def evaluate_sealed_eval_set(
     gated form: it also refuses while any sealed case lacks an admission by the owner
     named in the governance record (``cases_not_admitted``).
 
-    Returns ``{"schema", "eval_set_version", "salt_sha256", "results"}``. The salt itself
-    never appears in the result, only its SHA-256, which is the commitment an operator
-    publishes before the run and anyone checks after the reveal. ``kwargs`` flow through to
-    :func:`evaluate_eval_set`.
+    The suite digest (:mod:`sharpearena.suite_digest`) is checked against its pin before
+    anything runs, so a result is never scored on a suite definition nobody pinned
+    (``suite_digest_stale``).
+
+    Returns the ``sharpearena.sealed-eval-result.v2`` record: ``schema``, ``suite_digest``
+    (the sealed suite the result was scored on), ``spec_hash`` (the engine that scored
+    it, as compiled), ``set_id``, ``eval_set_version``, ``salt_sha256``, ``canary`` (the
+    set's marker line, so the record is itself marked), ``admission`` (which cases the
+    owner has admitted), ``context_scan`` (method, input kinds and counts, never paths or
+    values) and ``results``. The salt never appears, only its SHA-256, which is the
+    commitment an operator publishes before the run and anyone checks after the reveal.
+    ``kwargs`` flow through to :func:`evaluate_eval_set`.
     """
+    from .case_review import load_case_reviews, require_admitted
+    from .context_scan import require_clean_context
     from .sealed_material import SealedMaterialRefused, load_sealed_material
+    from .sharpearena_py import spec_hash
+    from .suite_digest import check_suite_digest
 
     if "salt" in kwargs:
         raise SealedMaterialRefused(
@@ -282,17 +297,28 @@ def evaluate_sealed_eval_set(
             "a sealed run names the agent workspace the material must stay out of",
         )
     material = load_sealed_material(material_file, workspace=workspace)
-    from .case_review import load_case_reviews, require_admitted
-    from .context_scan import require_clean_context
-
     reviews = load_case_reviews()
     if require_admission:
         require_admitted(reviews)
-    require_clean_context(context_manifest, material)
+    digest = check_suite_digest()
+    scan = require_clean_context(context_manifest, material).as_record()
     return {
         "schema": SEALED_RESULT_SCHEMA,
+        "suite_digest": digest,
+        "spec_hash": str(spec_hash()),
+        "set_id": SEALED_SET_ID,
         "eval_set_version": EVAL_SET_VERSION,
         "salt_sha256": hashlib.sha256(material.salt).hexdigest(),
+        "canary": material.set_canary.marker(),
+        "admission": reviews.admission(),
+        "context_scan": {
+            "method": scan["method"],
+            "passed": scan["passed"],
+            "input_kinds": sorted({i["kind"] for i in scan["inputs"]}),
+            "n_inputs": len(scan["inputs"]),
+            "n_files_scanned": scan["n_files_scanned"],
+            "built_in": scan["built_in"],
+        },
         "results": evaluate_eval_set(salt=material.salt, **kwargs),
     }
 

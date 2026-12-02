@@ -156,3 +156,25 @@ A record is a declared, attributable entry in this repository, like the
 operator decision on a promoted trace. It is not a signature and does not
 authenticate a person.
 
+## Suite digest on every sealed record
+
+`SPEC_HASH` fingerprints the engine: seven Rust sources and the exact
+SharpeBench pins. It says nothing about the case set. The suite digest
+(`sharpearena.suite_digest`, schema `sharpearena.sealed-suite-digest.v1`) is
+the `sharpebench/canonical-json/v1` SHA-256 of one document holding
+`SPEC_HASH`, the public eval set (version, base, every seed), the sealed set
+(id, slots, seed derivation, salt floor, material and result schemas), the
+canary construction, the case reviews and the governance owner. It is pinned
+in `_sealed_suite/suite-digest.json`; a test fails when the definition and the
+pin disagree, and every sealed run refuses with `suite_digest_stale` until
+the pin is moved on purpose (`python -m sharpearena.suite_digest pin`).
+`SPEC_HASH` itself, its golden bytes and every artifact that cites it are
+unchanged.
+
+A sealed run now returns `sharpearena.sealed-eval-result.v2`: `suite_digest`,
+`spec_hash` (as compiled), `set_id`, `eval_set_version`, `salt_sha256`, the
+set's canary marker line, the admission state of every case, a summary of
+the context scan (method, input kinds and counts; no paths or values) and the
+per-slot results. v1 is no longer produced. No committed evidence held a v1
+record, so nothing on disk moved.
+
