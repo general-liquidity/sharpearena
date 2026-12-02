@@ -23,6 +23,12 @@ def test_the_pin_matches_the_suite_definition() -> None:
     assert check_suite_digest() == pinned_suite_digest()
 
 
+@pytest.mark.parametrize("text", ["{broken", "[1]", '{"schema": "other", "suite_digest": "x"}', "{}"])
+def test_a_corrupt_pin_is_refused_by_type(text) -> None:
+    with pytest.raises(SuiteDigestStale):
+        pinned_suite_digest(text)
+
+
 def test_the_digest_names_the_engine_spec_hash() -> None:
     definition = suite_definition()
     assert definition["spec_hash"] == _spec_hash.EXPECTED_SPEC_HASH == str(spec_hash())
