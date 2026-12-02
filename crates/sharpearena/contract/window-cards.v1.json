@@ -1,0 +1,103 @@
+{
+  "schema": "sharpearena.window-cards.v1",
+  "reading": "One card per generator tier plus the simulator and the opt-in scenario knobs. Each row is one parameter: the value the code uses, the measured source value it corresponds to or \"unmeasured\", and why the used value departs. A measured value is cited from a committed artifact; nothing here was measured for this card. crates/sharpearena/tests/window_cards.rs fails when a parameter in the source has no row or a row's used value disagrees with the source.",
+  "simulator": {
+    "source": "crates/sharpearena/src/market.rs",
+    "rows": [
+      {"parameter": "lambda", "used": 0.1, "measured": "unmeasured", "measured_source": null, "departure": "Kyle permanent-impact coefficient. A declared setting; no impact coefficient was fitted to any tape."},
+      {"parameter": "eta", "used": 0.05, "measured": "unmeasured", "measured_source": null, "departure": "Almgren-Chriss temporary-impact coefficient. A declared setting, not an estimate."},
+      {"parameter": "volume_scale", "used": 1.0, "measured": "unmeasured", "measured_source": null, "departure": "ADV-like normalizer V. Set to one so impact reads in units of normalized flow; no traded volume is modelled."},
+      {"parameter": "vol_scale", "used": 0.0, "measured": "unmeasured", "measured_source": null, "departure": "Volatility scaling of temporary impact, off by default so the frozen path is unchanged."},
+      {"parameter": "WARMUP", "used": 20, "measured": "unmeasured", "measured_source": null, "departure": "Untraded burn-in bars so the first observation has history. A design choice, not a market quantity."},
+      {"parameter": "NEWS_THRESHOLD", "used": 0.02, "measured": "unmeasured", "measured_source": null, "departure": "Absolute return above which the rich observation emits a news flag. Hand-set."},
+      {"parameter": "VOL_WINDOW", "used": 20, "measured": "unmeasured", "measured_source": null, "departure": "Trailing bars in the volatility proxy that scales temporary impact. Hand-set."},
+      {"parameter": "VOL_FACTOR_CAP", "used": 3.0, "measured": "unmeasured", "measured_source": null, "departure": "Ceiling on the volatility factor so costs cannot diverge. Hand-set."}
+    ]
+  },
+  "scenario_knobs": {
+    "source": "crates/sharpearena/src/scenario_gen.rs",
+    "rows": [
+      {"parameter": "vol_clustering", "used": 0.0, "measured": "unmeasured", "measured_source": null, "departure": "Opt-in clustering strength, off by default so every tier keeps its golden bytes. The calibration candidate sets 0.5 by grid search on the realism gate, not by a measurement."},
+      {"parameter": "jump_burst_probability", "used": 0.0, "measured": "unmeasured", "measured_source": null, "departure": "Opt-in jump-burst start probability, off by default."},
+      {"parameter": "jump_burst_persistence", "used": 0.0, "measured": "unmeasured", "measured_source": null, "departure": "Opt-in jump-burst continuation probability, off by default."},
+      {"parameter": "jump_burst_size", "used": 0.0, "measured": "unmeasured", "measured_source": null, "departure": "Opt-in jump size, off by default."},
+      {"parameter": "CLUSTER_PERSISTENCE", "used": 0.85, "measured": "unmeasured", "measured_source": null, "departure": "EMA persistence of the clustering state. Hand-set high so volatility episodes last many bars."},
+      {"parameter": "MIN_CLUSTER_SCALE", "used": 0.05, "measured": "unmeasured", "measured_source": null, "departure": "Floor on the clustering scale so a quiet stretch never collapses volatility to zero. A numerical guard."},
+      {"parameter": "MIN_PRICE", "used": 0.01, "measured": "unmeasured", "measured_source": null, "departure": "Price floor for the level-based pairs tier. A positivity guard, not a market quantity."}
+    ]
+  },
+  "tiers": {
+    "calm": {
+      "generator_source": "sharpebench-sim =0.29.0 Dataset::synthetic",
+      "note": "Calm is the SharpeBench synthetic panel at unit volatility and no jumps. Its parameters live in the pinned dependency, so this card is reviewed whenever that pin moves: the test refuses a card whose generator_source names a different version than Cargo.toml. Measured on seeds [0, 256) the tier carries lag-1 autocorrelation 0.18 on 119 returns (studies/generator-calibration/baseline.json), which the target tape does not.",
+      "rows": [
+        {"parameter": "start_price", "used": 100.0, "measured": "unmeasured", "measured_source": null, "departure": "Normalization; price level carries no information in a return-scored task."},
+        {"parameter": "drift_base", "used": 0.0002, "measured": "unmeasured", "measured_source": null, "departure": "Per-bar drift of the first symbol. Hand-set so reference agents differ; it is a tradable signal by construction."},
+        {"parameter": "drift_slope", "used": 0.0004, "measured": "unmeasured", "measured_source": null, "departure": "Extra drift across symbols, up to 0.0006 per bar for the last. Hand-set."},
+        {"parameter": "shock_width", "used": 0.02, "measured": "unmeasured", "measured_source": null, "departure": "Width of the uniform shock. Hand-set; the target daily volatility of 0.0153 (studies/generator-calibration/fit.json) was not used here."},
+        {"parameter": "momentum_decay", "used": 0.9, "measured": "unmeasured", "measured_source": null, "departure": "AR(1) persistence of the momentum component. Hand-set; the source of Calm's tradable autocorrelation."},
+        {"parameter": "momentum_gain", "used": 0.1, "measured": "unmeasured", "measured_source": null, "departure": "Weight of each shock in the momentum state. Hand-set."},
+        {"parameter": "shock_weight", "used": 0.5, "measured": "unmeasured", "measured_source": null, "departure": "Weight of the shock in the return itself. Hand-set."},
+        {"parameter": "growth_floor", "used": 1e-9, "measured": "unmeasured", "measured_source": null, "departure": "Floor on the per-bar growth factor so prices stay positive. A guard."}
+      ]
+    },
+    "hard": {
+      "generator_source": "crates/sharpearena/src/scenario_gen.rs amplify, on the calm panel",
+      "note": "Hard rescales each calm bar around the symbol's mean return and adds seeded jumps. The calm drift and autocorrelation are inherited.",
+      "rows": [
+        {"parameter": "vol_mult", "used": 1.8, "measured": "unmeasured", "measured_source": null, "departure": "Stress multiplier on the calm deviation. A difficulty setting, not a fitted volatility."},
+        {"parameter": "jump_prob", "used": 0.02, "measured": "unmeasured", "measured_source": null, "departure": "Per-bar jump probability. Hand-set stress."},
+        {"parameter": "jump_size", "used": 0.06, "measured": "unmeasured", "measured_source": null, "departure": "Absolute simple-return jump. Hand-set stress."}
+      ]
+    },
+    "extreme": {
+      "generator_source": "crates/sharpearena/src/scenario_gen.rs amplify, on the calm panel",
+      "note": "Extreme is Hard with larger settings.",
+      "rows": [
+        {"parameter": "vol_mult", "used": 3.0, "measured": "unmeasured", "measured_source": null, "departure": "Stress multiplier on the calm deviation. A difficulty setting."},
+        {"parameter": "jump_prob", "used": 0.06, "measured": "unmeasured", "measured_source": null, "departure": "Per-bar jump probability. Hand-set stress."},
+        {"parameter": "jump_size", "used": 0.13, "measured": "unmeasured", "measured_source": null, "departure": "Absolute simple-return jump. Hand-set stress."}
+      ]
+    },
+    "cointegrated_pairs": {
+      "generator_source": "crates/sharpearena/src/scenario_gen.rs cointegrated_pairs",
+      "note": "Consecutive symbols share a common random walk in price levels, with a stationary AR(1) spread. Levels, not returns, so the shocks are in price units.",
+      "rows": [
+        {"parameter": "trend_start", "used": 100.0, "measured": "unmeasured", "measured_source": null, "departure": "Starting level of the common trend. Normalization."},
+        {"parameter": "loading_min", "used": 0.8, "measured": "unmeasured", "measured_source": null, "departure": "Lower end of each symbol's loading on the common trend. Hand-set."},
+        {"parameter": "loading_width", "used": 0.4, "measured": "unmeasured", "measured_source": null, "departure": "Width of the loading draw, so loadings lie in [0.8, 1.2). Hand-set."},
+        {"parameter": "trend_shock", "used": 1.5, "measured": "unmeasured", "measured_source": null, "departure": "Half-width of the common-trend step, in price units. Hand-set."},
+        {"parameter": "idiosyncratic_shock", "used": 0.6, "measured": "unmeasured", "measured_source": null, "departure": "Half-width of each symbol's white noise, in price units. Hand-set."},
+        {"parameter": "spread_persistence", "used": 0.85, "measured": "unmeasured", "measured_source": null, "departure": "AR(1) coefficient of the spread; a half-life near 4.3 bars. Hand-set, not estimated from any pair."},
+        {"parameter": "spread_shock", "used": 1.0, "measured": "unmeasured", "measured_source": null, "departure": "Half-width of the spread innovation, in price units. Hand-set."}
+      ]
+    },
+    "regime_shift": {
+      "generator_source": "crates/sharpearena/src/scenario_gen.rs regime_shift",
+      "note": "A trending segment spliced to a whipsaw segment at a changepoint drawn per symbol in [n/3, 2n/3]. The strategy ladder (sharpearena::ladder) gates this tier and reports what knowing the regime is worth.",
+      "rows": [
+        {"parameter": "start_price", "used": 100.0, "measured": "unmeasured", "measured_source": null, "departure": "Normalization."},
+        {"parameter": "trend_drift", "used": 0.004, "measured": "unmeasured", "measured_source": null, "departure": "Per-bar drift in the trending segment; with the AR term the stationary mean is 0.0133 per bar, far above any index. Hand-set so the regime is learnable."},
+        {"parameter": "trend_autocorrelation", "used": 0.7, "measured": "unmeasured", "measured_source": null, "departure": "Lag-1 return autocorrelation in the trend. Hand-set; real daily returns carry almost none."},
+        {"parameter": "trend_shock", "used": 0.01, "measured": "unmeasured", "measured_source": null, "departure": "Half-width of the uniform trend shock. Hand-set."},
+        {"parameter": "whipsaw_autocorrelation", "used": -0.6, "measured": "unmeasured", "measured_source": null, "departure": "Lag-1 return autocorrelation after the changepoint. Hand-set."},
+        {"parameter": "whipsaw_shock", "used": 0.03, "measured": "unmeasured", "measured_source": null, "departure": "Half-width of the uniform whipsaw shock. Hand-set."},
+        {"parameter": "return_floor", "used": -0.95, "measured": "unmeasured", "measured_source": null, "departure": "Floor that keeps prices positive. A guard, not a market quantity."}
+      ]
+    },
+    "martingale_v1": {
+      "generator_source": "crates/sharpearena/src/scenario_gen.rs martingale_v1",
+      "note": "Fitted by simulated moments on seeds [0, 128) to medians of 127 windows of us-indices-1d.csv and commodities-1d.csv from SharpeBench data (studies/generator-calibration/PROTOCOL.md, fit.json). The targets are excess kurtosis 1.366, mean |r| autocorrelation over lags 1 to 10 of 0.0406, and daily volatility 0.0153. No held-out tape was used; the crypto and FX files are comparisons only.",
+      "rows": [
+        {"parameter": "MARTINGALE_V1_BURN_IN", "used": 64, "measured": "unmeasured", "measured_source": null, "departure": "Discarded bars so the first recorded scale is near stationary. A construction choice."},
+        {"parameter": "MARTINGALE_V1_TAIL_P", "used": 0.08, "measured": "unmeasured", "measured_source": null, "departure": "Probability of the wide innovation component. Chosen from a grid to match the measured kurtosis 1.366 and |r| autocorrelation 0.0406 targets, not measured itself."},
+        {"parameter": "MARTINGALE_V1_TAIL_K", "used": 2.5, "measured": "unmeasured", "measured_source": null, "departure": "Scale of the wide component. Chosen from the same grid."},
+        {"parameter": "MARTINGALE_V1_SCALE_MEAN", "used": 0.02239, "measured": 0.015288285154647543, "measured_source": "studies/generator-calibration/fit.json target.daily_vol", "departure": "The measured quantity is daily volatility; the parameter is the scale that reproduces it through E|z| on fit seeds, rounded to four significant figures (fit-seed median 0.01527)."},
+        {"parameter": "MARTINGALE_V1_W", "used": 0.001343400000000001, "measured": "unmeasured", "measured_source": null, "departure": "Derived: sbar * (1 - a * E|z| - b), so the recursion's mean equals the scale."},
+        {"parameter": "MARTINGALE_V1_A", "used": 0.1530612244897959, "measured": "unmeasured", "measured_source": null, "departure": "Weight on the last absolute return. Chosen from the grid (alpha share 0.08) to match the clustering target."},
+        {"parameter": "MARTINGALE_V1_B", "used": 0.86, "measured": "unmeasured", "measured_source": null, "departure": "Weight on the last scale. Chosen from the grid (persistence 0.94)."},
+        {"parameter": "MARTINGALE_V1_SCALE_CAP", "used": 0.11195, "measured": "unmeasured", "measured_source": null, "departure": "Five times the scale mean, so the return floor can never bind. A guard."}
+      ]
+    }
+  }
+}

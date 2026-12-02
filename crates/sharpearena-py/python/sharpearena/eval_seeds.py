@@ -52,6 +52,7 @@ transform, exactly as before.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Callable, Optional, Sequence, Union
 
@@ -223,6 +224,35 @@ def evaluate_eval_set(
     return out
 
 
+SEALED_RESULT_SCHEMA = "sharpearena.sealed-eval-result.v1"
+
+
+def evaluate_sealed_eval_set(*, salt: Salt, **kwargs) -> dict:
+    """Grade the sealed (hidden) eval set, refusing to run without its salt.
+
+    :func:`evaluate_eval_set` with ``salt=None`` grades the *public* set, which is the
+    right behaviour for that function and the wrong one for an operator who meant the
+    hidden set and lost the salt (an unset environment variable reads as ``None``). This
+    entry point has no public fallback: a missing, empty or short salt is refused.
+
+    Returns ``{"schema", "eval_set_version", "salt_sha256", "results"}``. The salt itself
+    never appears in the result, only its SHA-256, which is the commitment an operator
+    publishes before the run and anyone checks after the reveal. ``kwargs`` flow through to
+    :func:`evaluate_eval_set`; passing ``salt`` there twice is refused by Python.
+    """
+    if salt is None:
+        raise ValueError(
+            "sealed evaluation needs its salt; refusing to fall back to the public eval set"
+        )
+    raw = _salt_bytes(salt)
+    return {
+        "schema": SEALED_RESULT_SCHEMA,
+        "eval_set_version": EVAL_SET_VERSION,
+        "salt_sha256": hashlib.sha256(raw).hexdigest(),
+        "results": evaluate_eval_set(salt=raw, **kwargs),
+    }
+
+
 def assert_no_regression(
     reference: dict[str, dict], current: dict[str, dict], *, tol: float = 1e-9
 ) -> None:
@@ -271,5 +301,7 @@ __all__ = [
     "MIN_SEALED_SALT_BYTES",
     "sealed_eval_seeds",
     "evaluate_eval_set",
+    "evaluate_sealed_eval_set",
+    "SEALED_RESULT_SCHEMA",
     "assert_no_regression",
 ]
