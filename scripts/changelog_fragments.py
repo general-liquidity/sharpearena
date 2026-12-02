@@ -69,7 +69,7 @@ def fragment_problems(name: str, text: str) -> list[str]:
             f"use one of {', '.join(SECTIONS)}"
         )
     if "\r" in text:
-        problems.append(f"{name}: carriage return; fragments use LF line endings")
+        problems.append(f"{name}: lone carriage return")
     if not text.strip():
         problems.append(f"{name}: empty fragment")
         return problems
@@ -90,6 +90,11 @@ def fragment_problems(name: str, text: str) -> list[str]:
     return problems
 
 
+def read_text(path: Path) -> str:
+    """UTF-8 text with CRLF collapsed to LF, as a Windows autocrlf checkout holds it."""
+    return path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+
+
 def read_fragments(root: Path) -> dict[str, list[tuple[str, str]]]:
     """Fragment bodies grouped by section key, each group sorted by file name."""
     problems: list[str] = []
@@ -98,7 +103,7 @@ def read_fragments(root: Path) -> dict[str, list[tuple[str, str]]]:
         if not path.is_file():
             problems.append(f"{path.name}: not a file")
             continue
-        text = path.read_bytes().decode("utf-8")
+        text = read_text(path)
         found = fragment_problems(path.name, text)
         problems.extend(found)
         if found:
@@ -182,7 +187,7 @@ def assemble_into(root: Path) -> list[Path]:
     if not grouped:
         return []
     changelog = root / "CHANGELOG.md"
-    text = changelog.read_bytes().decode("utf-8")
+    text = read_text(changelog)
     changelog.write_bytes(assemble(text, grouped).encode("utf-8"))
     for path in paths:
         path.unlink()
@@ -192,7 +197,7 @@ def assemble_into(root: Path) -> list[Path]:
 def check(root: Path) -> list[str]:
     try:
         grouped = read_fragments(root)
-        text = (root / "CHANGELOG.md").read_bytes().decode("utf-8")
+        text = read_text(root / "CHANGELOG.md")
         assemble(text, grouped)
     except FragmentError as error:
         return str(error).splitlines()
@@ -210,7 +215,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(problems))
         return 1
     if arguments.command == "preview":
-        text = (root / "CHANGELOG.md").read_bytes().decode("utf-8")
+        text = read_text(root / "CHANGELOG.md")
         _, body, _ = _split_unreleased(assemble(text, read_fragments(root)))
         sys.stdout.write(UNRELEASED + body)
         return 0

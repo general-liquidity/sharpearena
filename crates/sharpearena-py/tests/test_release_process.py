@@ -976,6 +976,69 @@ def test_execute_refuses_a_local_release_category_that_differs_from_the_base(
         module.execute_release(release_tree, "minor", push=False, fetch=False)
 
 
+def test_fragments_are_assembled_into_the_promoted_section_and_deleted(
+    release_tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Pull requests record changes in changelog.d/ so they never conflict; the cut
+    folds them in before the non-empty guard reads [Unreleased]."""
+    _release_identity(monkeypatch)
+    _commit_changelog(release_tree, "")
+    fragment = release_tree / "changelog.d" / "a-fix.fixed.md"
+    fragment.parent.mkdir()
+    fragment.write_text("- a fix recorded as a fragment\n", encoding="utf-8", newline="\n")
+    _git(release_tree, "add", "--", "changelog.d")
+    _git(release_tree, "commit", "--quiet", "-m", "add a fragment")
+    module = _release_module("release_driver_assemble_fragments")
+
+    module.assemble_changelog_fragments(release_tree)
+    module.prepare_changelog(release_tree, "0.19.0", "0.20.0")
+
+    text = (release_tree / "CHANGELOG.md").read_text(encoding="utf-8")
+    promoted = text.split("## [0.20.0]", 1)[1].split("## [0.19.0]", 1)[0]
+    assert "### Fixed\n\n- a fix recorded as a fragment\n" in promoted
+    assert not fragment.exists()
+    subjects = _git(release_tree, "log", "-2", "--format=%s").splitlines()
+    assert subjects == [
+        "docs(changelog): prepare v0.20.0",
+        "docs(changelog): assemble changelog.d fragments",
+    ]
+    assert _git(release_tree, "status", "--porcelain") == ""
+
+
+def test_a_malformed_fragment_stops_the_cut_before_any_commit(
+    release_tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _release_identity(monkeypatch)
+    fragment = release_tree / "changelog.d" / "Not_A_Slug.fixed.md"
+    fragment.parent.mkdir()
+    fragment.write_text("- x\n", encoding="utf-8", newline="\n")
+    _git(release_tree, "add", "--", "changelog.d")
+    _git(release_tree, "commit", "--quiet", "-m", "add a bad fragment")
+    head = _git(release_tree, "rev-parse", "HEAD")
+    module = _release_module("release_driver_bad_fragment")
+
+    with pytest.raises(module.ReleaseError, match="changelog fragments refused"):
+        module.assemble_changelog_fragments(release_tree)
+
+    assert _git(release_tree, "rev-parse", "HEAD") == head
+    assert fragment.exists()
+
+
+def test_execute_refuses_fragments_that_are_only_in_the_working_tree(
+    release_tree: Path,
+) -> None:
+    """A fragment the base does not carry is as invisible to the cut as an unpushed
+    changelog edit, so it is refused the same way."""
+    fragment = release_tree / "changelog.d" / "local-only.added.md"
+    fragment.parent.mkdir()
+    fragment.write_text("- written but never pushed\n", encoding="utf-8", newline="\n")
+    module = _release_module("release_driver_local_fragment")
+    module.cut_release = lambda *args, **kwargs: pytest.fail("the cut must not start")
+
+    with pytest.raises(module.ReleaseError, match="fragments differ from the ones at"):
+        module.execute_release(release_tree, "minor", push=False, fetch=False)
+
+
 def _run_blocks(text: str) -> list[str]:
     """Extract inline and block `run` scalars without interpreting expressions."""
     lines = text.splitlines()

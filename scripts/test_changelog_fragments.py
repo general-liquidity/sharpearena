@@ -107,7 +107,7 @@ class FragmentTests(unittest.TestCase):
             "heading.fixed.md": "### Fixed\n- x\n",
             "prose.fixed.md": "not a bullet\n",
             "empty.fixed.md": "\n",
-            "crlf.fixed.md": "- x\r\n",
+            "cr.fixed.md": "- x\ry\n",
             "dash.fixed.md": "- a — b\n",
             "noeol.fixed.md": "- x",
             "trailing.fixed.md": "- x \n",
@@ -121,6 +121,19 @@ class FragmentTests(unittest.TestCase):
                 self.assertEqual(self.tree.changelog(), CHANGELOG)
                 self.assertTrue(path.exists())
                 path.unlink()
+
+    def test_a_crlf_checkout_assembles_to_lf(self) -> None:
+        """Windows checkouts with core.autocrlf hold both files with CRLF endings."""
+        tree = FragmentTree(CHANGELOG.replace("\n", "\r\n"))
+        try:
+            tree.add("x.fixed.md", "- a fix\r\n")
+            self.assertEqual(fragments.check(tree.root), [])
+            fragments.assemble_into(tree.root)
+            text = tree.changelog()
+            self.assertNotIn("\r", text)
+            self.assertIn("- an existing fix\n- a fix\n", text)
+        finally:
+            tree.close()
 
     def test_a_changelog_without_one_unreleased_heading_is_refused(self) -> None:
         tree = FragmentTree(CHANGELOG.replace("## [Unreleased]\n", ""))
