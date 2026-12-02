@@ -340,6 +340,8 @@ from .realism import (
     DEFAULT_THRESHOLDS,
     RealismReport,
     certify_realism,
+    fit_labels,
+    realism_controls,
     stylized_facts,
 )
 from .regime_eval import evaluate_per_regime, radar_score
@@ -712,6 +714,8 @@ __all__ = [
     "RealismReport",
     "DEFAULT_THRESHOLDS",
     "CALM_CALIBRATION_CANDIDATE_KNOBS",
+    "realism_controls",
+    "fit_labels",
     "register_envs",
     # Adverse selection: the maker-side risk a single-agent env cannot express.
     "AdverseSelectionParams",
