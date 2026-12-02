@@ -134,3 +134,26 @@ def test_execution_quality_distinguishes_incomplete():
     q = execution_quality(traj)
     assert q["completion_fraction"] == pytest.approx(0.0, abs=1e-9)
     assert math.isfinite(q["shortfall_bps"])
+
+
+@pytest.mark.parametrize("penalty", [0.0, -0.01, 1.0, float("nan"), float("inf")])
+def test_a_haircut_that_would_not_charge_unfinished_work_is_refused(penalty):
+    with pytest.raises(ValueError, match="forced_penalty"):
+        ExecutionEnv(window=5, seed=1, forced_penalty=penalty)
+
+
+def test_leaving_the_order_unfinished_costs_the_declared_haircut():
+    """Doing nothing must score below filling everything on the last bar at the close."""
+    path = [100.0, 101.0, 99.0, 102.0, 100.0]
+    idle = ExecutionEnv(window=5, price_path=path, forced_penalty=0.01)
+    last = ExecutionEnv(window=5, price_path=path, forced_penalty=0.01)
+    idle.reset(seed=0)
+    last.reset(seed=0)
+    idle_total = last_total = 0.0
+    for t in range(5):
+        _, r, *_ = idle.step(np.array([0.0], dtype=np.float32))
+        idle_total += r
+        _, r, *_ = last.step(np.array([1.0 if t == 4 else 0.0], dtype=np.float32))
+        last_total += r
+    running_avg = float(np.mean(path[:4]))
+    assert last_total - idle_total == pytest.approx(0.01 * path[-1] / running_avg)

@@ -48,6 +48,7 @@ Registry-specific instructions live with the [Rust crate](../crates/sharpearena/
 | What has been measured, and what has not? | [Evidence and current status](evidence.md) |
 | Which artifact backs a paper claim, and what does it support today? | [Evidence register](evidence-register.md) |
 | Which RL-contract behaviours have tests, and which are open? | [RL-contract coverage matrix](rl-contract-coverage.md) |
+| How much of a paper PnL is the fill assumption? | [Paper PnL fill bracket](paper-fill-bracket.md) |
 | Which seeds, gates, and reports define an evaluation? | [`EVALUATION.md`](../EVALUATION.md) |
 | Where are the paper and committed evidence? | [`paper/`](../paper/) |
 

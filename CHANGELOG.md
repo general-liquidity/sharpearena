@@ -81,8 +81,32 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   derived seeds. An unreadable file, a corrupt gzip file or an empty scan fails it.
   `tests/test_secret_scan.py` plants the salt in every form as a positive control,
   then scans the real sealed workflow's outputs.
+- py: `RunMetrics.behaviour_diagnostics()`, a report-only behaviour panel under its own
+  schema (`sharpearena.behaviour-diagnostics.v1`): per step and per episode, the
+  effective number of names (`1 / HHI` of absolute weights), its share of the universe,
+  and the cash weight (`1 - gross exposure`). A step without recorded weights reads
+  `missing`, one with a non-finite weight `non_finite`, and an all-cash step
+  `no_position` (cash weight 1, no concentration); none is read as zero, and the
+  episode means are `None` unless every step's weights are known. The panel never
+  enters `to_dict` or `cost_adjusted_score`. A closet-indexer fixture (300 names,
+  fully invested, small tilts) reads above 0.95 of the universe.
+- py: `sharpearena.fill_bracket` reports the paper PnL of resting limit orders under a
+  `strict_through` fill model (fills only when the price trades strictly through the
+  limit, capped by traded volume, with fee and slippage) and a `touch` model (fills the
+  whole order at the limit on a touch, fee only). Both ends are shown, named by fill
+  model and marked `ends_ordered: false`; the record has no single PnL field and
+  `rank_effect: "none"`. Invalid input is refused with a typed `FillBracketRefused`
+  code. Report-only: no score, gate, evidence file or engine path changes. See
+  `docs/paper-fill-bracket.md`.
 
 ### Fixed
+
+- py: `ExecutionEnv` refuses a `forced_penalty` outside `(0, 1)` or non-finite. The
+  haircut is what charges an order left unfinished when the window closes; zero let a
+  do-nothing policy liquidate at the close for free, a negative value paid it a bonus,
+  and NaN turned the terminal reward into NaN. The default 0.005 is unchanged, and a
+  test pins that leaving the order unfinished costs exactly the declared haircut
+  against filling it on the last bar.
 
 - release: the version bump now re-resolves `crates/sharpearena-py/Cargo.lock`,
   which sits outside the Cargo workspace, and folds it into the version-bump
