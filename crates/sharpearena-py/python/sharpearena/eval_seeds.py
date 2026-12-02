@@ -261,6 +261,13 @@ def evaluate_sealed_eval_set(
             "a sealed run reads its salt only from a sealed-material file outside the "
             "repository and the agent workspace; pass material_file=, not salt=",
         )
+    if workspace is None:
+        # load_sealed_material accepts None for an offline scan with no agent; a sealed
+        # run always has one, so the workspace check is never skipped here.
+        raise SealedMaterialRefused(
+            "workspace_required",
+            "a sealed run names the agent workspace the material must stay out of",
+        )
     material = load_sealed_material(material_file, workspace=workspace)
     return {
         "schema": SEALED_RESULT_SCHEMA,
