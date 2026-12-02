@@ -27,7 +27,9 @@ from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "paper" / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import changelog_fragments  # noqa: E402  (sibling module; scripts/ is on sys.path)
 from provenance_common import (
     ARTIFACT_SCOPE,
     EXCLUDED_DIR_NAMES,
@@ -702,6 +704,69 @@ def require_pushed_changelog(root: Path, base: str) -> None:
             f"ones at {base}, which is the section the release would promote; commit "
             "and push the changelog before cutting the release"
         )
+    # Fragments are release notes too, and the cut assembles the base's, not these.
+    if local_fragments(root) != base_fragments(root, base):
+        raise ReleaseError(
+            f"the working tree's {changelog_fragments.FRAGMENT_DIR}/ fragments differ "
+            f"from the ones at {base}, which are the ones the release would assemble; "
+            "commit and push them before cutting the release"
+        )
+
+
+def local_fragments(root: Path) -> dict[str, bytes]:
+    return {
+        path.name: path.read_bytes().replace(b"\r\n", b"\n")
+        for path in changelog_fragments.fragment_paths(root)
+    }
+
+
+def base_fragments(root: Path, base: str) -> dict[str, bytes]:
+    listed = run(
+        root,
+        "git",
+        "ls-tree",
+        "--name-only",
+        f"{base}:{changelog_fragments.FRAGMENT_DIR}",
+        check=False,
+    )
+    if listed.returncode != 0:
+        return {}
+    names = [
+        name
+        for name in listed.stdout.splitlines()
+        if name and name != changelog_fragments.README and not name.startswith(".")
+    ]
+    return {
+        name: git_bytes(
+            root, f"{base}:{changelog_fragments.FRAGMENT_DIR}/{name}"
+        ).replace(b"\r\n", b"\n")
+        for name in names
+    }
+
+
+def assemble_changelog_fragments(root: Path) -> None:
+    """Fold ``changelog.d`` into ``[Unreleased]`` and delete the fragments, in one commit.
+
+    Runs before the promotion, so the non-empty-section guard and the dated section both
+    see the assembled notes. A malformed fragment stops the cut before any commit.
+    """
+    try:
+        removed = changelog_fragments.assemble_into(root)
+    except changelog_fragments.FragmentError as error:
+        raise ReleaseError(f"changelog fragments refused:\n{error}") from error
+    if not removed:
+        return
+    paths = ["CHANGELOG.md", *(path.relative_to(root).as_posix() for path in removed)]
+    git(root, "add", "--all", "--", *paths)
+    git(
+        root,
+        "commit",
+        "-m",
+        "docs(changelog): assemble changelog.d fragments",
+        "--",
+        *paths,
+    )
+    require_clean(root)
 
 
 def prepare_changelog(root: Path, current: str, target: str) -> None:
@@ -998,6 +1063,7 @@ def cut_release(
         )
     run(root, "cargo", "release", "--version")
     run(root, "cargo", "release", bump, "--allow-branch", release_branch)
+    assemble_changelog_fragments(root)
     prepare_changelog(root, current, target)
     run(
         root,

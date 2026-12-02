@@ -220,7 +220,7 @@
     }
   ],
   "digest_convention": "sha256 over file bytes with CRLF collapsed to LF; files containing a NUL byte are hashed verbatim",
-  "generated_at_head": "5f573078e58401c3b6a8ee29b0815062ab718a30",
+  "generated_at_head": "ad00eee9a61ae1345ea89015996c22178eab6bae",
   "generated_at_head_dirty": false,
   "model_artifact_scope": [
     "paper/evidence/model-artifacts/*.json"
@@ -366,7 +366,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/eval_seeds.py",
-      "sha256": "b8f25750af986a4fddad8776baf66a9698d6d194644038edba85b0f34d8c3792"
+      "sha256": "1640952a9a33753421fb5324cdb7210a2d8014cd437f1ceb14e800c3258fad6b"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/event_contract.py",
@@ -569,12 +569,8 @@
       "sha256": "28ea15f7523ee9b24a5e356a862af6e4f370655a796c4bd621ac4812ba9e487c"
     },
     {
-      "path": "crates/sharpearena-py/python/sharpearena/sealed_material.py",
-      "sha256": "72d364f24b55cc7cacd504b1ddec12f8c7258cf17730f8b695f2bae69067bd56"
-    },
-    {
       "path": "crates/sharpearena-py/python/sharpearena/secret_scan.py",
-      "sha256": "3e050721855036511ae63a2c89c93db1d9d7e66693200a3d464a76963a766269"
+      "sha256": "8610f90bd656df37e8a5c85d9137c52fd2d80fec710edc11c17f31fbf7c6ba95"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/spaces.py",
@@ -783,10 +779,6 @@
     {
       "path": "crates/sharpearena/tests/numeric_json.rs",
       "sha256": "ff39654f010e94463ea2423235fbcd9040b8c0016cebf0add9bb9d8454e78e01"
-    },
-    {
-      "path": "crates/sharpearena/tests/sealed_canary.rs",
-      "sha256": "b9625d38990eb290a2d50a16b6ace80bafb85bb1325e79c630dda59c32a0a94d"
     },
     {
       "path": "crates/sharpearena/tests/smoke.rs",
@@ -1110,6 +1102,6 @@
     "paper/refs.bib"
   ],
   "source_snapshot_scope_note": "Globs are expanded from the repository root; any path with a component in source_snapshot_excludes is skipped, so build outputs and virtual environments are not part of the source snapshot.",
-  "source_snapshot_sha256": "d8791d19daeb9204e1489cf4ba0d988bc9188c68a9cbdc9c1beb62d79887ceb6",
+  "source_snapshot_sha256": "8fc37f2f27a9e47e6fa149200a0c0e563f3db1d868dff6c47fd2560b5bd7e8b5",
   "validator": "paper/src/check-provenance.py"
 }

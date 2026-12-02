@@ -50,10 +50,53 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: python scripts/release.py verify-tag "$RELEASE_TAG" --github-output "$GITHUB_OUTPUT"
 
+  require_green_ci:
+    name: full CI is green for the tagged commit
+    needs: validate_tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Require CI for this exact tag and commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+          RELEASE_COMMIT: ${{ needs.validate_tag.outputs.validated_commit }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ || ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release validation produced no exact tag and commit."
+            exit 1
+          fi
+          # A pull request's SHA can name the same branch tip without running
+          # the full matrix. Only the push workflow on this tag can qualify.
+          query="repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$RELEASE_COMMIT&branch=$RELEASE_TAG&event=push&per_page=100"
+          filter='.workflow_runs[] | [.status, (.conclusion // "pending"), .html_url] | @tsv'
+          for attempt in $(seq 1 80); do
+            gh api --paginate "$query" --jq "$filter" > ci-runs.tsv
+            if [ -s ci-runs.tsv ]; then
+              cat ci-runs.tsv
+              if awk -F'\t' '$1 == "completed" && $2 == "success" { ok = 1 } END { exit ok ? 0 : 1 }' ci-runs.tsv; then
+                exit 0
+              fi
+              if ! awk -F'\t' '$1 != "completed" { pending = 1 } END { exit pending ? 0 : 1 }' ci-runs.tsv; then
+                echo "::error::CI for $RELEASE_TAG at $RELEASE_COMMIT finished without a success. Publishing is blocked."
+                exit 1
+              fi
+            fi
+            echo "Waiting for full CI on $RELEASE_TAG at $RELEASE_COMMIT ($attempt/80)."
+            sleep 45
+          done
+          echo "::error::Timed out waiting for full CI on $RELEASE_TAG at $RELEASE_COMMIT. Publishing is blocked."
+          exit 1
+
   crates:
     name: crates.io (sharpearena + sharpearena-wasm)
     if: ${{ vars.PUBLISH_CRATES == 'true' }}
-    needs: [validate_tag]
+    needs: [validate_tag, require_green_ci]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: crates
@@ -107,7 +150,7 @@ jobs:
   npm:
     name: npm (@general-liquidity/sharpearena)
     if: ${{ vars.PUBLISH_NPM == 'true' }}
-    needs: [validate_tag]
+    needs: [validate_tag, require_green_ci]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: npm
@@ -191,7 +234,7 @@ jobs:
   pypi:
     name: PyPI (sharpearena wheel)
     if: ${{ vars.PUBLISH_PYPI == 'true' }}
-    needs: [validate_tag]
+    needs: [validate_tag, require_green_ci]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: pypi
@@ -263,7 +306,7 @@ jobs:
   # registries directly, so an incomplete release fails the run instead of passing quietly.
   verify:
     name: verify every registry serves the release
-    needs: [validate_tag, crates, npm, pypi]
+    needs: [validate_tag, require_green_ci, crates, npm, pypi]
     # Recovery runs dispatched with release_tag must prove registry state too.
     if: always() && (startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '')
     runs-on: ubuntu-latest
@@ -275,20 +318,23 @@ jobs:
       - name: Fail if any publish job failed
         env:
           VALIDATE_TAG_RESULT: ${{ needs.validate_tag.result }}
+          GREEN_CI_RESULT: ${{ needs.require_green_ci.result }}
           CRATES_RESULT: ${{ needs.crates.result }}
           NPM_RESULT: ${{ needs.npm.result }}
           PYPI_RESULT: ${{ needs.pypi.result }}
         run: |
           fail=0
-          for job in validate_tag crates npm pypi; do
+          for job in validate_tag require_green_ci crates npm pypi; do
             case "$job" in
               validate_tag) result="$VALIDATE_TAG_RESULT" ;;
+              require_green_ci) result="$GREEN_CI_RESULT" ;;
               crates) result="$CRATES_RESULT" ;;
               npm)    result="$NPM_RESULT" ;;
               pypi)   result="$PYPI_RESULT" ;;
             esac
             echo "$job: $result"
-            if [ "$result" = "failure" ]; then
+            if [ "$result" != "success" ] &&
+                { [ "$job" = "validate_tag" ] || [ "$job" = "require_green_ci" ] || [ "$result" != "skipped" ]; }; then
               echo "::error::publish job '$job' failed"; fail=1
             fi
           done
