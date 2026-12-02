@@ -160,8 +160,10 @@ from .eval_seeds import (
     EVAL_SET_VERSION,
     assert_no_regression,
     evaluate_eval_set,
+    evaluate_sealed_eval_set,
     sealed_eval_seeds,
 )
+from .secret_scan import SecretScanReport, scan_for_secrets, secret_forms
 from .execution import ExecutionEnv, execution_quality, immediate_policy, twap_policy
 from .execution_noise import ExecutionNoiseWrapper, validate_execution_noise
 from .failure_taxonomy import (
@@ -338,6 +340,8 @@ from .realism import (
     DEFAULT_THRESHOLDS,
     RealismReport,
     certify_realism,
+    fit_labels,
+    realism_controls,
     stylized_facts,
 )
 from .regime_eval import evaluate_per_regime, radar_score
@@ -621,6 +625,10 @@ __all__ = [
     "scenario_fingerprint",
     "EVAL_SEEDS",
     "evaluate_eval_set",
+    "evaluate_sealed_eval_set",
+    "scan_for_secrets",
+    "secret_forms",
+    "SecretScanReport",
     "assert_no_regression",
     "EVAL_SET_VERSION",
     "sealed_eval_seeds",
@@ -706,6 +714,8 @@ __all__ = [
     "RealismReport",
     "DEFAULT_THRESHOLDS",
     "CALM_CALIBRATION_CANDIDATE_KNOBS",
+    "realism_controls",
+    "fit_labels",
     "register_envs",
     # Adverse selection: the maker-side risk a single-agent env cannot express.
     "AdverseSelectionParams",

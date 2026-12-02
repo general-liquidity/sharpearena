@@ -315,10 +315,173 @@ def certify_realism(
     )
 
 
+# ---------------------------------------------------------------------------------------
+# Negative controls and fit labels
+# ---------------------------------------------------------------------------------------
+#
+# A realism statistic that a wrong market also scores well on proves nothing. For every
+# fact, :func:`realism_controls` records what three known-wrong markets score on the same
+# geometry, beside the panel's own value:
+#
+# * ``gaussian``: each series replaced by IID Gaussian draws at its own mean and standard
+#   deviation. No fat tails, no clustering, no asymmetry.
+# * ``flat_volatility``: every series replaced by IID Gaussian draws at one pooled standard
+#   deviation, so volatility is flat across symbols and time.
+# * ``shuffled``: each series independently permuted. The marginal distribution is the
+#   panel's own; every time-ordering fact is destroyed.
+#
+# The controls are seeded and fixed, never fitted to the panel beyond its own moments, and
+# they never enter :func:`certify_realism`, whose output is unchanged.
+
+CONTROL_ARMS: tuple[str, ...] = ("gaussian", "flat_volatility", "shuffled")
+
+DEFAULT_CONTROL_REPLICATES = 64
+DEFAULT_CONTROL_SEED = 0x5EA1_C0DE
+
+# Which facts a tier's parameters were chosen to reproduce. A fitted fact passing shows the
+# fit holds; only an ``out_of_fit`` fact is evidence the generator reproduces something it
+# was not tuned to. A tier absent here was never fitted to any fact, so every fact is
+# ``out_of_fit`` for it; a name that is not a shipped tier is refused.
+#
+# * ``martingale_v1``: fitted by simulated moments to excess kurtosis and mean ``|r|``
+#   autocorrelation (and daily volatility, not a fact here) on seeds ``[0, 128)``
+#   (``studies/generator-calibration/PROTOCOL.md``).
+# * ``calm_calibration_candidate``: the knob cell was selected by the realism gate's own
+#   pass count, so the three gated facts are fitted.
+FIT_LABELS: dict[str, frozenset[str]] = {
+    "martingale_v1": frozenset({"excess_kurtosis", "abs_return_autocorr"}),
+    "calm_calibration_candidate": frozenset(DEFAULT_THRESHOLDS),
+}
+
+SHIPPED_TIERS: frozenset[str] = frozenset(
+    {
+        "calm",
+        "hard",
+        "extreme",
+        "cointegrated_pairs",
+        "regime_shift",
+        "martingale_v1",
+        "calm_calibration_candidate",
+    }
+)
+
+_FACT_NAMES: tuple[str, ...] = (
+    "excess_kurtosis",
+    "abs_return_autocorr",
+    "zumbach_asymmetry",
+    "gain_loss_skew",
+    "aggregational_gaussianity",
+    "fano_factor",
+)
+
+
+def fit_labels(tier: str) -> dict[str, str]:
+    """``fact -> "fitted" | "out_of_fit"`` for a shipped generator ``tier``.
+
+    Raises ``ValueError`` for a name that is not a shipped tier, so a typo cannot read as
+    "never fitted".
+    """
+    if tier not in SHIPPED_TIERS:
+        raise ValueError(f"unknown tier {tier!r}; expected one of {sorted(SHIPPED_TIERS)}")
+    fitted = FIT_LABELS.get(tier, frozenset())
+    return {fact: ("fitted" if fact in fitted else "out_of_fit") for fact in _FACT_NAMES}
+
+
+def _control_panel(arm: str, r: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    if arm == "gaussian":
+        mean = r.mean(axis=0, keepdims=True)
+        sd = r.std(axis=0, keepdims=True)
+        return mean + sd * rng.standard_normal(r.shape)
+    if arm == "flat_volatility":
+        return r.mean() + r.std() * rng.standard_normal(r.shape)
+    if arm == "shuffled":
+        out = r.copy()
+        for c in range(out.shape[1]):
+            out[:, c] = out[rng.permutation(out.shape[0]), c]
+        return out
+    raise ValueError(f"unknown control arm {arm!r}")
+
+
+def _summary(values: list[float]) -> dict[str, float | int]:
+    v = np.asarray(values, dtype=np.float64)
+    finite = v[np.isfinite(v)]
+    if finite.size == 0:
+        return {"n": 0, "n_undefined": int(v.size)}
+    q05, median, q95 = np.quantile(finite, [0.05, 0.5, 0.95])
+    return {
+        "n": int(finite.size),
+        "n_undefined": int(v.size - finite.size),
+        "q05": float(q05),
+        "median": float(median),
+        "q95": float(q95),
+    }
+
+
+def realism_controls(
+    panel,
+    *,
+    tier: Optional[str] = None,
+    replicates: int = DEFAULT_CONTROL_REPLICATES,
+    seed: int = DEFAULT_CONTROL_SEED,
+    **facts_kwargs,
+) -> dict[str, dict]:
+    """Score ``panel`` and three known-wrong markets built from it on every stylized fact.
+
+    Returns ``{fact: {"observed": value, "controls": {arm: summary}, "above_control_q95":
+    {arm: bool | None}, "fit": label}}``. Each ``summary`` holds the 5th, 50th and 95th
+    percentiles over ``replicates`` seeded draws of that control, plus how many draws left
+    the fact undefined. ``above_control_q95`` says whether the observed value exceeds the
+    control's 95th percentile by more than summation rounding, and is ``None`` when either side is undefined: an
+    unanswerable comparison is never read as a pass. ``fit`` is the :func:`fit_labels`
+    entry for ``tier``, or ``"not_a_generated_tier"`` when ``tier`` is ``None`` (a real
+    tape). Extra keyword args flow through to :func:`stylized_facts`.
+    """
+    if not isinstance(replicates, int) or replicates < 2:
+        raise ValueError("replicates must be an integer >= 2")
+    labels = fit_labels(tier) if tier is not None else None
+    kind = facts_kwargs.pop("kind", "price")
+    r = _as_returns(panel, kind)
+    if not np.all(np.isfinite(r)):
+        raise ValueError("panel returns must be finite to build controls")
+    observed = stylized_facts(r, kind="return", **facts_kwargs)
+    rng = np.random.default_rng(seed)
+    draws: dict[str, dict[str, list[float]]] = {
+        arm: {fact: [] for fact in observed} for arm in CONTROL_ARMS
+    }
+    for _ in range(replicates):
+        for arm in CONTROL_ARMS:
+            facts = stylized_facts(_control_panel(arm, r, rng), kind="return", **facts_kwargs)
+            for fact, value in facts.items():
+                draws[arm][fact].append(value)
+    out: dict[str, dict] = {}
+    for fact, value in observed.items():
+        controls = {arm: _summary(draws[arm][fact]) for arm in CONTROL_ARMS}
+        above = {}
+        for arm, summary in controls.items():
+            if not np.isfinite(value) or summary["n"] == 0:
+                above[arm] = None
+            else:
+                # A tolerance on the order of summation error: a fact the control leaves
+                # invariant (kurtosis under a shuffle) must not "beat" it by rounding.
+                q95 = summary["q95"]
+                above[arm] = bool(value > q95 + 1e-9 * max(1.0, abs(q95)))
+        out[fact] = {
+            "observed": float(value),
+            "controls": controls,
+            "above_control_q95": above,
+            "fit": labels[fact] if labels is not None else "not_a_generated_tier",
+        }
+    return out
+
+
 __all__ = [
     "stylized_facts",
     "certify_realism",
+    "realism_controls",
+    "fit_labels",
     "RealismReport",
     "DEFAULT_THRESHOLDS",
     "CALM_CALIBRATION_CANDIDATE_KNOBS",
+    "CONTROL_ARMS",
+    "FIT_LABELS",
 ]
