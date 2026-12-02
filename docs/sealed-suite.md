@@ -195,13 +195,19 @@ naming every file. An empty or missing path refuses with `trace_unreadable`.
 A test plants the positive control: an agent that reads the material file and
 logs it gets no record.
 
+## Asset-name paraphrase check
+
+`test_sealed_asset_aliases.py` runs the same synthetic prices through the
+installed grader under two sets of asset names. The names also change the
+sorted asset order. A policy that reads the current prices gets exactly the
+same returns and score. A control policy keyed to one original name trades on
+the first tape and stays flat on the second. This fixed synthetic regression
+covers one tape and two deterministic policies.
+
 ## What is not covered
 
 - No case grades an agent on what it must refuse or escalate. The mandate,
   look-ahead and drawdown limits are enforced by the environment, not scored.
-- No paraphrase test. SharpeArena's symbols are positional labels (`SYM00`,
-  `SYM01`, ...) that name no real asset, so an alias reshuffle in SharpeBench's
-  form (#201) has no asset identity to remove here.
 - No sandbox. SharpeArena cannot stop an agent that runs as the operator from
   reading what the operator can; custody, the context scan and the trace audit
   narrow where sealed material sits and detect it where it shows up.
