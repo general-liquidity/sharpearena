@@ -67,6 +67,9 @@ from .sharpearena_py import MIN_SEALED_SALT_BYTES, score_run, sealed_seed
 
 SCHEMA_VERSION = "1"
 EVAL_SET_VERSION = "sharpearena-eval-seeds-v1"
+#: The sealed set: the slots of :data:`EVAL_SEEDS`, seeded from a private salt. Its
+#: material (salt and canaries) is :mod:`sharpearena.sealed_material`.
+SEALED_SET_ID = "sharpearena-sealed-eval-v1"
 
 # Committed, named held-out seeds — a never-trained-on regression band. Offsets are
 # spread so the scenarios are not near-duplicates; names are stable identifiers (the
@@ -297,6 +300,7 @@ def assert_no_regression(
 __all__ = [
     "SCHEMA_VERSION",
     "EVAL_SET_VERSION",
+    "SEALED_SET_ID",
     "EVAL_SEEDS",
     "MIN_SEALED_SALT_BYTES",
     "sealed_eval_seeds",
