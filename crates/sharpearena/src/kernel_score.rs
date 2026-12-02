@@ -64,7 +64,7 @@ use crate::leaderboard_ci::check_sharpe_defined;
 /// the kernel's, and a track with a Sharpe ratio is returned exactly as the kernel
 /// scored it.
 ///
-/// Under the `=0.28.0` pin the first condition never holds: the kernel refuses every
+/// Under the `=0.28.0` and `=0.29.0` pins the first condition never holds: the kernel refuses every
 /// track [`check_sharpe_defined`] refuses, before this function is asked, and writes the
 /// same reason into the same fields, so what this function returns is the kernel's own
 /// score for every input. The tests below still assert the withheld shape rather than
@@ -118,11 +118,15 @@ pub fn score_returns(returns: Vec<f64>, n_trials: u32, periods_per_year: f64) ->
         score.passed_k = false;
         score.rank_eligible = false;
     }
+    if kernel_withheld_score(&score) {
+        score.passed_k = false;
+        score.rank_eligible = false;
+    }
     score
 }
 
 /// Whether the kernel itself withheld the deflated Sharpe: a `deflation_error`, or a
-/// `deflation_refusal` (SharpeBench after `0.28.0` refuses a track for its shape there,
+/// `deflation_refusal` (SharpeBench `=0.29.0`, the pin, refuses a track for its shape there,
 /// a constant one included, instead of in `deflation_error`). Either names the input
 /// the kernel refused first, so Arena's boundary leaves the score as the kernel wrote
 /// it rather than stamping a second key beside the first.
@@ -131,11 +135,28 @@ pub fn score_returns(returns: Vec<f64>, n_trials: u32, periods_per_year: f64) ->
 /// `CompositeScore` has no such field; on a kernel that does not emit it the key is
 /// absent and only `deflation_error` decides.
 fn kernel_withheld_deflation(score: &CompositeScore) -> bool {
-    score.deflation_error.is_some()
-        || serde_json::to_value(score)
-            .ok()
-            .and_then(|json| json.get("deflation_refusal").cloned())
-            .is_some_and(|refusal| !refusal.is_null())
+    score.deflation_error.is_some() || serialized_key_present(score, "deflation_refusal")
+}
+
+/// Whether the serialized score carries a non-null `key`. A score that cannot be
+/// serialized counts as carrying it: the reader cannot show the key is absent, so the
+/// gates that depend on its absence stay closed.
+fn serialized_key_present(score: &CompositeScore, key: &str) -> bool {
+    match serde_json::to_value(score) {
+        Ok(json) => json.get(key).is_some_and(|value| !value.is_null()),
+        Err(_) => true,
+    }
+}
+
+/// Whether any key the Python helpers read as unavailability or refusal of the deflated
+/// Sharpe is set: the deflation keys above, `bootstrap_error` and `selection_error`.
+/// The pinned kernel already reports `passed_k` false beside the last two; closing the
+/// gate here makes that Arena's rule rather than a property of the pin.
+fn kernel_withheld_score(score: &CompositeScore) -> bool {
+    kernel_withheld_deflation(score)
+        || ["bootstrap_error", "selection_error"]
+            .iter()
+            .any(|key| serialized_key_present(score, key))
 }
 
 #[cfg(test)]
