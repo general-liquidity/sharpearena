@@ -134,7 +134,7 @@ this repository, not a signature.
 To record a review:
 
 ```
-python -m sharpearena.case_review record --file crates/sharpearena-py/python/sharpearena/_sealed_suite/case-reviews.json   --slot held_out_00 --reviewer "Tiberiu Toca" --date YYYY-MM-DD --decision admit --notes "..."
+python -m sharpearena.case_review record --file crates/sharpearena-py/python/sharpearena/_sealed_suite/case-reviews.json --slot held_out_00 --reviewer "Tiberiu Toca" --date YYYY-MM-DD --decision admit --notes "..."
 ```
 
 A recorded review changes the sealed suite, so it moves the suite digest; repin
