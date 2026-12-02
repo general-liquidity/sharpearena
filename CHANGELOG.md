@@ -98,6 +98,17 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   `rank_effect: "none"`. Invalid input is refused with a typed `FillBracketRefused`
   code. Report-only: no score, gate, evidence file or engine path changes. See
   `docs/paper-fill-bracket.md`.
+- `sharpearena::place_candidate` measures a candidate strategy beside the nop
+  (`flat`), `reference` and informed (`regime_oracle`) rungs on every scenario of
+  the same ladder sets, and reports the candidate's paired gap to nop and to
+  reference and its share of the nop-to-reference distance
+  (`sharpearena.baseline-rungs.v1`). Only nop and reference are anchors; the
+  informed row is reported with the ladder's headroom row and labelled
+  `not_a_score_anchor`, and no placement figure reads it. A candidate position that
+  is not finite or outside `[-1, 1]` refuses the placement with a reason. The
+  ladder's episode loop is shared with the candidate, so the rung rows equal the
+  ladder report's bit for bit (`tests/baseline_rungs.rs` checks). No score, gate or
+  `SPEC_HASH` input changes.
 
 ### Fixed
 

@@ -220,7 +220,7 @@
     }
   ],
   "digest_convention": "sha256 over file bytes with CRLF collapsed to LF; files containing a NUL byte are hashed verbatim",
-  "generated_at_head": "33efbc26fb841115be86aa034d7539e940a64aba",
+  "generated_at_head": "87615521ee0b05a00c5532e338c0d7b088e4676b",
   "generated_at_head_dirty": false,
   "model_artifact_scope": [
     "paper/evidence/model-artifacts/*.json"
@@ -589,10 +589,6 @@
       "sha256": "166c872cfb52c9d8780d14328c46388d61280c0376c357c26e5b8024bc3ff0b2"
     },
     {
-      "path": "crates/sharpearena-py/python/sharpearena/suite_contamination.py",
-      "sha256": "6b8ad74202f6a540b2dd039b9130b84de0bfa995dd31100d1284b054136a2d2b"
-    },
-    {
       "path": "crates/sharpearena-py/python/sharpearena/torchrl_env.py",
       "sha256": "669679f9b55231a494674b94ed71b3abb9f12efbd103b617b38adf7a9b9f8aa5"
     },
@@ -694,7 +690,7 @@
     },
     {
       "path": "crates/sharpearena/src/ladder.rs",
-      "sha256": "b65d8ce1bc434419424cfbb8a3e2136070f7a3929b5f0682b1cec13fb18bef21"
+      "sha256": "b1a819cefd271d383970058c3066fcbea133fd09169b6e02a6e5acbfde2a2095"
     },
     {
       "path": "crates/sharpearena/src/leaderboard_ci.rs",
@@ -702,7 +698,7 @@
     },
     {
       "path": "crates/sharpearena/src/lib.rs",
-      "sha256": "54c1d51f36d39b54109e8f0a44b33329ea67e5a1546a3cc875f19a0ab22a0f55"
+      "sha256": "8924fb85a3d85dd779b9f9878a20eedc051fb855b1b3c8ecf73e7a73ca3f51ff"
     },
     {
       "path": "crates/sharpearena/src/lob_market.rs",
@@ -739,6 +735,10 @@
     {
       "path": "crates/sharpearena/src/vocabulary.rs",
       "sha256": "0e48cf032b6376647dc96d091add61d8772fc819fc9f49ab8f7e45827722e57f"
+    },
+    {
+      "path": "crates/sharpearena/tests/baseline_rungs.rs",
+      "sha256": "a5bfa04deb92395311f2222e3a1da59c7cc1e48b663332c4433b7514f3fdab29"
     },
     {
       "path": "crates/sharpearena/tests/conformance.rs",
@@ -1098,6 +1098,6 @@
     "paper/refs.bib"
   ],
   "source_snapshot_scope_note": "Globs are expanded from the repository root; any path with a component in source_snapshot_excludes is skipped, so build outputs and virtual environments are not part of the source snapshot.",
-  "source_snapshot_sha256": "491ac0c31b3eff56ab2559a6326adcec582f4784955387994680a1a7c269b21f",
+  "source_snapshot_sha256": "82ba505e1fdb736b818beac7ee047fec6ac1f6f91667078dbab717bea5a3236c",
   "validator": "paper/src/check-provenance.py"
 }
