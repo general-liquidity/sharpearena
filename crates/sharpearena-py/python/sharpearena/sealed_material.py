@@ -78,7 +78,7 @@ class Canary:
     """A derived canary: a short public ``id`` and the 64-hex ``token`` that is the tripwire."""
 
     id: str
-    token: str
+    token: str = field(repr=False)
 
     def marker(self) -> str:
         """The marker line, identical to ``sharpebench_attest`` ``marker_line``."""
