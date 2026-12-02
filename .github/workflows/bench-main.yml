@@ -21,18 +21,33 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+      - name: Classify the exact candidate
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            python scripts/change_scope.py --base HEAD^1 --head HEAD --github-output "$GITHUB_OUTPUT"
+          else
+            python scripts/change_scope.py --github-output "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           repository: general-liquidity/sharpebench
           ref: main
           path: .bench-main
       - name: Install Rust 1.96.0
+        if: steps.scope.outputs.code == 'true'
         uses: dtolnay/rust-toolchain@e2a55d2ffb04f378e9626c28d38b36d230d1e12f # master
         with:
           toolchain: "1.96.0"
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+        if: steps.scope.outputs.code == 'true'
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7
         with:
           python-version: "3.12"
       - run: python scripts/check-evidence-register.py --companion .bench-main
-      - run: python scripts/check-against-bench-main.py --bench .bench-main
+      - if: steps.scope.outputs.code == 'true'
+        run: python scripts/check-against-bench-main.py --bench .bench-main
