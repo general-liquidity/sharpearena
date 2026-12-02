@@ -8,6 +8,7 @@ shared fixture ``contract/attestation/canary.json`` is checked here and by the R
 from __future__ import annotations
 
 import gzip
+import os
 import json
 import subprocess
 import sys
@@ -87,7 +88,7 @@ def test_the_salt_never_prints() -> None:
 def test_material_round_trips_and_is_never_overwritten(tmp_path) -> None:
     path = tmp_path / "sealed.json"
     write_sealed_material(path, _material())
-    loaded = load_sealed_material(path)
+    loaded = load_sealed_material(path, workspace=None)
     assert loaded == _material()
     assert loaded.set_id == SEALED_SET_ID
     record = json.loads(path.read_text(encoding="utf-8"))
@@ -95,7 +96,7 @@ def test_material_round_trips_and_is_never_overwritten(tmp_path) -> None:
     with pytest.raises(SealedMaterialRefused) as exc:
         write_sealed_material(path, new_sealed_material())
     assert exc.value.code == "material_exists"
-    assert load_sealed_material(path) == loaded
+    assert load_sealed_material(path, workspace=None) == loaded
 
 
 def _record() -> dict:
@@ -130,7 +131,7 @@ def test_a_defective_record_is_refused_by_code(edit, code) -> None:
 
 def test_unreadable_and_malformed_material_is_refused(tmp_path) -> None:
     with pytest.raises(SealedMaterialRefused) as exc:
-        load_sealed_material(tmp_path / "absent.json")
+        load_sealed_material(tmp_path / "absent.json", workspace=None)
     assert exc.value.code == "material_unreadable"
     with pytest.raises(SealedMaterialRefused) as exc:
         parse_sealed_material("{not json")
@@ -196,7 +197,7 @@ def test_cli_exit_codes_and_no_token_in_output(tmp_path) -> None:
     material_path.parent.mkdir()
     created = _cli("create", str(material_path))
     assert created.returncode == 0, created.stderr
-    material = load_sealed_material(material_path)
+    material = load_sealed_material(material_path, workspace=None)
     work = tmp_path / "work"
     work.mkdir()
     (work / "a.txt").write_text("clean")
@@ -210,3 +211,90 @@ def test_cli_exit_codes_and_no_token_in_output(tmp_path) -> None:
     refused = _cli("scan", "--material", str(tmp_path / "missing.json"), str(work))
     assert refused.returncode == 2
     assert _cli("create", str(material_path)).returncode == 2
+
+
+# -- custody: the material stays outside every repository and the agent workspace --------
+
+
+def _write_outside(tmp_path) -> Path:
+    private = tmp_path / "private"
+    private.mkdir()
+    return write_sealed_material(private / "sealed.json", _material())
+
+
+def test_material_inside_this_repository_is_refused() -> None:
+    """The real checkout: a test file's own directory sits inside a git repository."""
+    from sharpearena.sealed_material import enclosing_repository
+
+    if enclosing_repository(Path(__file__).resolve().parent) is None:
+        pytest.skip("the suite is not running from a git checkout")
+    inside = Path(__file__).resolve().parent / "sealed-material-must-not-exist.json"
+    with pytest.raises(SealedMaterialRefused) as exc:
+        write_sealed_material(inside, _material())
+    assert exc.value.code == "inside_repository"
+    assert not inside.exists()
+    with pytest.raises(SealedMaterialRefused) as exc:
+        load_sealed_material(Path(__file__), workspace=None)
+    assert exc.value.code == "inside_repository"
+
+
+def test_material_inside_any_repository_is_refused(tmp_path) -> None:
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "deep" / "er").mkdir(parents=True)
+    with pytest.raises(SealedMaterialRefused) as exc:
+        write_sealed_material(repo / "deep" / "er" / "sealed.json", _material())
+    assert exc.value.code == "inside_repository"
+    # A worktree marks its root with a .git file, not a directory.
+    worktree = tmp_path / "worktree"
+    worktree.mkdir()
+    (worktree / ".git").write_text("gitdir: elsewhere\n")
+    source = _write_outside(tmp_path)
+    copied = worktree / "sealed.json"
+    copied.write_bytes(source.read_bytes())
+    with pytest.raises(SealedMaterialRefused) as exc:
+        load_sealed_material(copied, workspace=None)
+    assert exc.value.code == "inside_repository"
+    # A relative spelling that resolves into the repository is refused too.
+    with pytest.raises(SealedMaterialRefused) as exc:
+        load_sealed_material(
+            tmp_path / "private" / ".." / "worktree" / "sealed.json", workspace=None
+        )
+    assert exc.value.code == "inside_repository"
+
+
+def test_material_inside_the_workspace_is_refused(tmp_path) -> None:
+    workspace = tmp_path / "agent"
+    workspace.mkdir()
+    with pytest.raises(SealedMaterialRefused) as exc:
+        write_sealed_material(workspace / "sealed.json", _material(), workspace=workspace)
+    assert exc.value.code == "inside_workspace"
+    source = _write_outside(tmp_path)
+    with pytest.raises(SealedMaterialRefused) as exc:
+        load_sealed_material(source, workspace=tmp_path)
+    assert exc.value.code == "inside_workspace"
+    assert load_sealed_material(source, workspace=workspace) == _material()
+
+
+def test_a_link_inside_the_workspace_is_refused(tmp_path) -> None:
+    workspace = tmp_path / "agent"
+    workspace.mkdir()
+    source = _write_outside(tmp_path)
+    link = workspace / "sealed.json"
+    try:
+        link.symlink_to(source)
+    except OSError:
+        pytest.skip("symlinks are not available to this user")
+    with pytest.raises(SealedMaterialRefused) as exc:
+        load_sealed_material(link, workspace=workspace)
+    assert exc.value.code == "inside_workspace"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permission bits")
+def test_material_readable_by_others_is_refused(tmp_path) -> None:
+    source = _write_outside(tmp_path)
+    assert source.stat().st_mode & 0o777 == 0o600
+    source.chmod(0o640)
+    with pytest.raises(SealedMaterialRefused) as exc:
+        load_sealed_material(source, workspace=None)
+    assert exc.value.code == "readable_by_others"
