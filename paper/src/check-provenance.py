@@ -23,6 +23,7 @@ committed generation that can be read back and checked.
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -122,10 +123,21 @@ def model_summaries(path: Path) -> list[dict[str, str]]:
 
 
 def main() -> int:
-    if not MANIFEST.is_file():
-        print(f"missing manifest: {MANIFEST}", file=sys.stderr)
+    arguments = argparse.ArgumentParser(description="Validate a provenance manifest.")
+    arguments.add_argument(
+        "--manifest",
+        type=Path,
+        default=MANIFEST,
+        help=(
+            "validate this manifest instead of the committed one, for example one "
+            "make-provenance.py --out wrote from the commit under test"
+        ),
+    )
+    path = arguments.parse_args().manifest
+    if not path.is_file():
+        print(f"missing manifest: {path}", file=sys.stderr)
         return 2
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    manifest = json.loads(path.read_text(encoding="utf-8"))
 
     problems = manifest_rule_problems(manifest)
     if problems:

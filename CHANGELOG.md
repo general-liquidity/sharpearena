@@ -12,19 +12,6 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ### Added
 
-- py: `sharpearena.sealed_material` gives the sealed eval set a canary for the set and
-  one for each slot, stored with the salt in the private sealed-material file
-  (`sharpearena.sealed-material.v1`) beside the set's marker line. The construction is
-  SharpeBench's `sharpebench_attest::make_canary`, matched byte for byte;
-  `crates/sharpearena/tests/sealed_canary.rs` calls the published crate on the shared
-  fixture `contract/attestation/canary.json`. Loading re-derives every canary from the
-  salt and refuses an altered record by code. `scan_for_canaries` (and
-  `python -m sharpearena.sealed_material scan`) looks for every token, every derived
-  seed and the salt in every `secret_scan` encoding and names the file, the marker kind
-  and the slot of each hit, never the value; it fails closed. Exact substring search
-  only: the tests pin case-folded, split and reversed tokens as passing. See
-  `docs/sealed-suite.md`.
-
 - `sharpearena.suite_contamination`, the public-versus-sealed gap and the fresh-case
   check, ported from SharpeBench's `sealed-gap` and `fresh-case-check` because the
   pinned Bench `=0.29.0` predates them. `eval_set_gap` compares a candidate's
@@ -195,16 +182,6 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   `load_trace_strict`.
 
 ### Changed
-
-- py: `evaluate_sealed_eval_set` reads the salt only from a sealed-material file:
-  `evaluate_sealed_eval_set(material_file=..., workspace=...)`. The file must lie outside
-  every git repository (checked on the given and the resolved path) and outside the
-  agent's workspace, and on POSIX must be readable by its owner only; each breach is a
-  typed `SealedMaterialRefused` (`inside_repository`, `inside_workspace`,
-  `readable_by_others`), and a salt passed as a value is refused as `salt_custody`. This
-  is SharpeVal's `--hidden-seed-file` rule. The `salt=` form of this function is gone;
-  `evaluate_eval_set(salt=...)` and `sealed_eval_seeds(salt)` keep taking a value as the
-  primitives and the post-reveal replay path. The result record is unchanged.
 
 - py, breaking: `trace_to_returns` no longer reads a missing reward as `0.0`.
   A step record whose `reward` is absent, `null`, or not a JSON number (a
