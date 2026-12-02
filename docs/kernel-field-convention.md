@@ -55,6 +55,12 @@ unavailability. The accepted messages are in `LEGACY_REFUSAL_MESSAGES`.
   exceptions.
 - `seed_pass_tally` counts a refused seed as unscorable and not passed, the same
   as an unavailable one, so the tally's keys are unchanged.
+- A withheld score never passes. The pinned kernel can write `deflation_refusal`
+  and still set `passed_k` true (a flat track with one tiny positive bar did), so
+  `score_run` sets `passed_k` and `rank_eligible` false whenever the deflated
+  Sharpe is withheld, whichever key withheld it. A grader that reads the flag
+  directly is then correct too; `tests/test_control_answers.py` holds every
+  graded path to that.
 
 ### The constant track under each kernel
 
