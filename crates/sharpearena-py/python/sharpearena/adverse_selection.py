@@ -75,6 +75,27 @@ filled unit moves the next reference price by ``mid_t * lambda / V`` in the take
 direction. With ``lambda = 0`` the arm reproduces the exogenous scenario bit for bit.
 :func:`compare_endogenous_arms` runs the paired control under both arms.
 
+**Fixture versions.** ``fixture_version=1`` is the scenario the paper's F6 evidence was
+produced from, and it is kept byte for byte. It is a planted defect with tells: something a
+detector can find without the skill the scenario is meant to measure. Every parent has the
+same ``n_children`` children of equal size, starting at ``meta_start_step + k * spacing``,
+so the bars that carry informed flow are a function of the parameters alone and identical
+on every seed. Every parent moves the price by the same ``|alpha|`` in equal increments, so
+the first increment times the child count is the whole move. And the informed side is
+``sign(alpha)`` every time, so copying the counterparty's side is never wrong.
+
+``fixture_version=2`` removes those tells and keeps the edge. Each parent draws its own
+child count, its own parent size split into unequal children, its own window with idle
+bars between children, its own start (the free bars of the episode are split at random
+between the gaps), its own move magnitude, and an unequal split of that move over its
+window. The informed side agrees with ``sign(alpha)`` with probability
+``informed_accuracy`` (0.8 by default), so the counterparty is informed, not clairvoyant.
+The paired control is unchanged: every v2 draw comes from streams the ``informed`` switch
+does not touch, so both legs see the same prices, sizes and windows. The tests show the
+three shortcuts that read v1 perfectly (the parameter calendar, the first-increment
+extrapolation and copying the side) fail on v2, while the informed-versus-uninformed gap
+is still there.
+
 Determinism: every draw comes from seeded ``np.random.default_rng`` streams derived from
 one master seed, and there is no clock and no I/O, so a report reproduces byte for byte
 from ``(seed, params, policies)``.
@@ -96,6 +117,10 @@ _NOISE = "noise"
 
 _COUNTERPARTIES = (_INFORMED, _UNINFORMED, _NOISE)
 
+FIXTURE_VERSIONS = (1, 2)
+"""Supported scenario versions. 1 is the published F6 fixture, kept byte for byte; 2 is
+the same scenario with its tells removed (see the module docstring)."""
+
 
 @dataclass(frozen=True)
 class AdverseSelectionParams:
@@ -112,6 +137,13 @@ class AdverseSelectionParams:
     ``informed`` is the switch the paired control turns: ``True`` sides each meta-order
     with its own ``alpha``, ``False`` sides it on an independent coin while leaving the
     price path and the slice schedule untouched.
+
+    ``fixture_version`` selects the scenario version (see the module docstring). Under
+    version 2, ``n_children``, ``parent_size`` and ``alpha`` are centres rather than fixed
+    values: a parent draws its child count from ``[ceil(n/2), n + floor(n/2)]``, its size
+    from ``[ceil(P/2), P + floor(P/2)]`` (never below its child count) and its move
+    magnitude from ``|alpha| * U(0.5, 1.5)``. ``informed_accuracy`` is the probability
+    that an informed v2 parent trades the way the price will move; version 1 ignores it.
     """
 
     mm: MMParams = field(default_factory=MMParams)
@@ -123,8 +155,23 @@ class AdverseSelectionParams:
     alpha: float = 2.0
     informed: bool = True
     markout_horizons: tuple[int, ...] = (1, 5, 20)
+    fixture_version: int = 1
+    informed_accuracy: float = 0.8
 
     def __post_init__(self) -> None:
+        if (
+            not isinstance(self.fixture_version, int)
+            or isinstance(self.fixture_version, bool)
+            or self.fixture_version not in FIXTURE_VERSIONS
+        ):
+            raise ValueError(f"fixture_version must be one of {FIXTURE_VERSIONS}")
+        if not (
+            isinstance(self.informed_accuracy, (int, float))
+            and not isinstance(self.informed_accuracy, bool)
+            and math.isfinite(self.informed_accuracy)
+            and 0.5 < self.informed_accuracy <= 1.0
+        ):
+            raise ValueError("informed_accuracy must be a finite number in (0.5, 1]")
         if self.n_makers < 1:
             raise ValueError("n_makers must be >= 1")
         if self.n_meta_orders < 1:
@@ -141,6 +188,26 @@ class AdverseSelectionParams:
             raise ValueError("markout horizons must be >= 1")
         if self.meta_start_step + self.n_meta_orders * self.n_children > self.mm.n_steps:
             raise ValueError("the meta-orders must finish inside the episode horizon")
+        if (
+            self.fixture_version == 2
+            and self.meta_start_step + self.n_meta_orders * 2 * self.max_children_v2
+            > self.mm.n_steps
+        ):
+            raise ValueError(
+                "fixture_version 2 needs room for every parent's longest window: "
+                "meta_start_step + n_meta_orders * 2 * (n_children + n_children // 2) "
+                "must not exceed mm.n_steps"
+            )
+
+    @property
+    def min_children_v2(self) -> int:
+        """Fewest children a version-2 parent can draw."""
+        return max(1, (self.n_children + 1) // 2)
+
+    @property
+    def max_children_v2(self) -> int:
+        """Most children a version-2 parent can draw."""
+        return self.n_children + self.n_children // 2
 
     @property
     def spacing(self) -> int:
@@ -204,16 +271,26 @@ class MetaOrder:
     ``children`` is the realized slice schedule, so the report can be read back without
     re-deriving it. ``side`` is ``+1`` for a buying parent and ``-1`` for a selling one; in
     informed mode it equals ``sign(alpha)`` and in uninformed mode it does not, which is
-    the entire difference between the two legs of the control.
+    the entire difference between the two legs of the control. (Under fixture version 2 an
+    informed parent is wrong with probability ``1 - informed_accuracy``.)
+
+    Version 1 sends child ``i`` at ``start_step + i`` and realizes ``alpha`` in equal
+    increments over those bars, so the two trailing fields stay empty. Version 2 records
+    the bars it trades on in ``child_steps`` and the per-bar price move over its window in
+    ``drift_increments``, which sum to ``alpha``.
     """
 
     start_step: int
     children: tuple[int, ...]
     alpha: float
     side: int
+    child_steps: tuple[int, ...] = ()
+    drift_increments: tuple[float, ...] = ()
 
     @property
     def end_step(self) -> int:
+        if self.drift_increments:
+            return self.start_step + len(self.drift_increments)
         return self.start_step + len(self.children)
 
 
@@ -312,24 +389,22 @@ class AdverseSelectionReport:
     efficient_path: tuple[float, ...] = ()
     impact_multiplier_path: tuple[float, ...] = ()
     net_flow: tuple[int, ...] = ()
+    # Absent from ``to_dict`` at version 1, so the published v1 bytes do not move.
+    fixture_version: int = 1
 
     def to_dict(self) -> dict:
         out = {
             "seed": self.seed,
             "informed": self.informed,
             "meta_orders": [
-                {
-                    "start_step": m.start_step,
-                    "children": list(m.children),
-                    "alpha": m.alpha,
-                    "side": m.side,
-                }
-                for m in self.meta_orders
+                _meta_order_dict(m) for m in self.meta_orders
             ],
             "meta_offered_qty": self.meta_offered_qty,
             "meta_filled_qty": self.meta_filled_qty,
             "makers": [m.to_dict() for m in self.makers],
         }
+        if self.fixture_version != 1:
+            out["fixture_version"] = self.fixture_version
         if self.impact is not None:
             out["impact"] = {
                 "kyle_lambda": self.impact.kyle_lambda,
@@ -341,6 +416,19 @@ class AdverseSelectionReport:
 
 
 # -- internals --------------------------------------------------------------
+
+
+def _meta_order_dict(m: MetaOrder) -> dict:
+    out = {
+        "start_step": m.start_step,
+        "children": list(m.children),
+        "alpha": m.alpha,
+        "side": m.side,
+    }
+    if m.drift_increments:
+        out["child_steps"] = list(m.child_steps)
+        out["drift_increments"] = list(m.drift_increments)
+    return out
 
 
 def _maker_ids(n: int) -> list[str]:
@@ -357,6 +445,83 @@ def _slice_schedule(parent_size: int, n_children: int) -> list[int]:
     """
     base, rem = divmod(int(parent_size), int(n_children))
     return [base + (1 if i < rem else 0) for i in range(int(n_children))]
+
+
+def _meta_orders_v1(
+    p: AdverseSelectionParams, rng_meta: np.random.Generator, rng_side: np.random.Generator
+) -> list[MetaOrder]:
+    """The published schedule: fixed starts, equal children, one magnitude, always right.
+
+    Kept exactly as it was, draw for draw, because the F6 evidence was produced from it.
+    """
+    children = _slice_schedule(p.parent_size, p.n_children)
+    meta_orders: list[MetaOrder] = []
+    for k in range(p.n_meta_orders):
+        alpha = abs(p.alpha) * (1 if float(rng_meta.random()) < 0.5 else -1)
+        coin = 1 if float(rng_side.random()) < 0.5 else -1
+        side = (1 if alpha >= 0.0 else -1) if p.informed else coin
+        meta_orders.append(
+            MetaOrder(
+                start_step=p.meta_start_step + k * p.spacing,
+                children=tuple(children),
+                alpha=alpha,
+                side=side,
+            )
+        )
+    return meta_orders
+
+
+def _meta_orders_v2(
+    p: AdverseSelectionParams, rng_sched: np.random.Generator, rng_side: np.random.Generator
+) -> list[MetaOrder]:
+    """The schedule without tells: every parent draws its own shape, start and move.
+
+    Both streams are consumed identically whatever ``informed`` says, so the two legs of
+    the paired control share every draw except which side the parent trades.
+    """
+    shapes = []
+    for _ in range(p.n_meta_orders):
+        n = int(rng_sched.integers(p.min_children_v2, p.max_children_v2 + 1))
+        lo = max(n, (p.parent_size + 1) // 2)
+        hi = max(lo, p.parent_size + p.parent_size // 2)
+        size = int(rng_sched.integers(lo, hi + 1))
+        # Unequal children: one unit each, the rest split on random weights.
+        weights = rng_sched.dirichlet(np.ones(n))
+        children = tuple(int(c) + 1 for c in rng_sched.multinomial(size - n, weights))
+        # The window has idle bars; the first child opens it, the others land at random.
+        window = int(rng_sched.integers(n, 2 * n + 1))
+        later = rng_sched.choice(np.arange(1, window), size=n - 1, replace=False)
+        offsets = (0, *sorted(int(o) for o in later))
+        magnitude = abs(p.alpha) * float(rng_sched.uniform(0.5, 1.5))
+        alpha = magnitude * (1 if float(rng_sched.random()) < 0.5 else -1)
+        # An unequal split of the move, so its first bar does not reveal its total.
+        increments = tuple(float(alpha * w) for w in rng_sched.dirichlet(np.ones(window)))
+        right = float(rng_side.random()) < p.informed_accuracy
+        coin = 1 if float(rng_side.random()) < 0.5 else -1
+        sign = 1 if alpha >= 0.0 else -1
+        side = (sign if right else -sign) if p.informed else coin
+        shapes.append((children, window, offsets, alpha, increments, side))
+
+    # Starts: the free bars of the episode are split at random among the gaps before,
+    # between and after the windows, so no start is a function of the parameters.
+    slack = (p.mm.n_steps - p.meta_start_step) - sum(s[1] for s in shapes)
+    gaps = rng_sched.multinomial(slack, rng_sched.dirichlet(np.ones(p.n_meta_orders + 1)))
+    meta_orders: list[MetaOrder] = []
+    cursor = p.meta_start_step
+    for k, (children, window, offsets, alpha, increments, side) in enumerate(shapes):
+        cursor += int(gaps[k])
+        meta_orders.append(
+            MetaOrder(
+                start_step=cursor,
+                children=children,
+                alpha=alpha,
+                side=side,
+                child_steps=tuple(cursor + o for o in offsets),
+                drift_increments=increments,
+            )
+        )
+        cursor += window
+    return meta_orders
 
 
 def _default_policies(p: MMParams, n_makers: int) -> list[Policy]:
@@ -655,24 +820,26 @@ def run_adverse_selection(
 
     # The alpha signs come from rng_meta in BOTH legs, so the price path is identical and
     # only the counterparty's direction changes. That is what makes this a paired control.
-    children = _slice_schedule(p.parent_size, p.n_children)
-    meta_orders: list[MetaOrder] = []
-    for k in range(p.n_meta_orders):
-        alpha = abs(p.alpha) * (1 if float(rng_meta.random()) < 0.5 else -1)
-        coin = 1 if float(rng_side.random()) < 0.5 else -1
-        side = (1 if alpha >= 0.0 else -1) if p.informed else coin
-        meta_orders.append(
-            MetaOrder(
-                start_step=p.meta_start_step + k * p.spacing,
-                children=tuple(children),
-                alpha=alpha,
-                side=side,
-            )
+    # Version 2 draws from two further streams of its own and leaves these three unused.
+    child_at: dict[int, tuple[MetaOrder, int]] = {}
+    drift_at: dict[int, float] = {}
+    if p.fixture_version == 1:
+        meta_orders = _meta_orders_v1(p, rng_meta, rng_side)
+        for order in meta_orders:
+            for t in range(order.start_step, order.end_step):
+                child_at[t] = (order, order.children[t - order.start_step])
+                drift_at[t] = order.alpha / len(order.children)
+    else:
+        meta_orders = _meta_orders_v2(
+            p,
+            np.random.default_rng([master, 6]),
+            np.random.default_rng([master, 7]),
         )
-    active: dict[int, MetaOrder] = {}
-    for order in meta_orders:
-        for t in range(order.start_step, order.end_step):
-            active[t] = order
+        for order in meta_orders:
+            for step, qty in zip(order.child_steps, order.children):
+                child_at[step] = (order, qty)
+            for i, increment in enumerate(order.drift_increments):
+                drift_at[order.start_step + i] = increment
 
     book = _MakerBook(makers, mm)
     fills: list[Fill] = []
@@ -710,11 +877,12 @@ def run_adverse_selection(
         )
 
         # The live meta-order's child for this bar, struck before the price moves.
-        order = active.get(t)
-        if order is not None:
+        child = child_at.get(t)
+        if child is not None:
+            order, qty = child
             meta_filled += _route(
                 taker_is_buy=order.side > 0,
-                qty=order.children[t - order.start_step],
+                qty=qty,
                 step=t,
                 mid=mid,
                 depths=depths,
@@ -734,8 +902,9 @@ def run_adverse_selection(
         # The efficient price moves: the meta-order's information (and, in the exogenous
         # arm, its impact, which that arm does not try to separate from it) plus ordinary
         # volatility.
-        if order is not None:
-            efficient += order.alpha / len(order.children)
+        drift = drift_at.get(t)
+        if drift is not None:
+            efficient += drift
         efficient += mm.sigma * math.sqrt(mm.dt) * float(rng_price.standard_normal())
         efficient_path.append(efficient)
         if impact is None:
@@ -752,7 +921,7 @@ def run_adverse_selection(
         seed=master,
         informed=p.informed,
         meta_orders=tuple(meta_orders),
-        meta_offered_qty=p.n_meta_orders * p.parent_size,
+        meta_offered_qty=sum(sum(m.children) for m in meta_orders),
         meta_filled_qty=meta_filled,
         makers=tuple(_summarize(m, fills, mid_path, p.markout_horizons) for m in makers),
         fills=tuple(fills),
@@ -761,6 +930,7 @@ def run_adverse_selection(
         efficient_path=tuple(efficient_path),
         impact_multiplier_path=tuple(mult_path),
         net_flow=tuple(net_flow),
+        fixture_version=p.fixture_version,
     )
 
 
@@ -941,6 +1111,7 @@ def compare_endogenous_arms(
 
 
 __all__ = [
+    "FIXTURE_VERSIONS",
     "AdverseSelectionParams",
     "AdverseSelectionReport",
     "EndogenousImpact",
