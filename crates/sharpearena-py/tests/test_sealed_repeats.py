@@ -24,7 +24,8 @@ SMALL = {"n_symbols": 2, "n_days": 30, "max_steps": 12, "n_trials": 8}
 def sealed(tmp_path):
     private = tmp_path / "private"
     private.mkdir()
-    material = new_sealed_material()
+    # A fixed salt keeps the sealed seeds, and so the pass counts below, reproducible.
+    material = new_sealed_material(bytes(range(100, 132)))
     material_file = write_sealed_material(private / "sealed.json", material)
     workspace = tmp_path / "agent"
     workspace.mkdir()
@@ -52,25 +53,43 @@ def test_a_deterministic_policy_repeats_itself_and_says_so(sealed) -> None:
         assert row == {"passes": 3 if passed else 0, "pass_hat_k": passed}
 
 
-def test_pass_hat_k_needs_every_run_to_pass(sealed) -> None:
-    """A stochastic agent: each fresh policy draws its own weights."""
+def test_pass_hat_k_counts_every_run(sealed) -> None:
+    """Alternate a policy that passes some slots with one that passes none.
+
+    With [equal-weight, flat] every slot that equal-weight passes has exactly one pass in
+    two runs and pass_hat_k false; with [equal-weight, equal-weight] pass_hat_k equals
+    equal-weight's own verdict. The fixed salt gives slots of both kinds.
+    """
+    from sharpearena.baselines import EqualWeightLongPolicy, FlatPolicy
+
     args, _, _ = sealed
-    counter = itertools.count()
+    full = {"n_symbols": 4, "n_days": 120, "n_trials": 8}
+    single = eval_seeds.evaluate_sealed_eval_set(
+        **args, policy=EqualWeightLongPolicy, **full
+    )["results"]
+    verdicts = {slot: row["passed_k"] for slot, row in single.items()}
+    assert any(verdicts.values()) and not all(verdicts.values()), verdicts
 
-    class Noisy:
-        def __init__(self) -> None:
-            self.rng = np.random.default_rng(next(counter))
+    # The factory is called once per slot per run, so the run index is calls // slots.
+    calls = itertools.count()
+    n_slots = len(verdicts)
 
-        def __call__(self, obs):
-            n = int(np.asarray(obs["closes"]).reshape(-1).shape[0])
-            return self.rng.uniform(-1.0, 1.0, size=n).astype(np.float32)
+    def by_run():
+        first_run = next(calls) // n_slots == 0
+        return EqualWeightLongPolicy() if first_run else FlatPolicy()
 
-    record = eval_seeds.evaluate_sealed_eval_set(**args, repeats=4, policy=Noisy, **SMALL)
-    repeats = record["repeats"]
-    assert repeats["runs_identical"] is False
-    for row in repeats["per_slot"].values():
-        assert 0 <= row["passes"] <= 4
-        assert row["pass_hat_k"] is (row["passes"] == 4)
+    mixed = eval_seeds.evaluate_sealed_eval_set(
+        **args, repeats=2, policy=by_run, **full
+    )["repeats"]
+    assert mixed["runs_identical"] is False
+    for slot, row in mixed["per_slot"].items():
+        assert row == {"passes": int(verdicts[slot]), "pass_hat_k": False}
+
+    same = eval_seeds.evaluate_sealed_eval_set(
+        **args, repeats=2, policy=EqualWeightLongPolicy, **full
+    )["repeats"]
+    for slot, row in same["per_slot"].items():
+        assert row == {"passes": 2 * int(verdicts[slot]), "pass_hat_k": verdicts[slot]}
 
 
 @pytest.mark.parametrize("bad", [0, -1, True, 1.5, "3"])
@@ -104,7 +123,8 @@ def test_a_clean_trace_is_audited_and_recorded(sealed) -> None:
     record = eval_seeds.evaluate_sealed_eval_set(**args, policy=policy, trace_paths=[traces], **SMALL)
     assert record["trace_audit"]["passed"] is True
     assert record["trace_audit"]["n_files_scanned"] == 1
-    assert eval_seeds.evaluate_sealed_eval_set(**args, **SMALL)["trace_audit"] is None
+    unaudited = eval_seeds.evaluate_sealed_eval_set(**args, **SMALL)["trace_audit"]
+    assert unaudited == {"performed": False}
 
 
 def test_an_agent_that_held_the_salt_gets_no_record(sealed) -> None:

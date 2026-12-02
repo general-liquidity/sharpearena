@@ -287,6 +287,9 @@ def evaluate_sealed_eval_set(
     information than one; the flag makes that visible instead of letting ``k`` read as
     ``k`` independent trials.
 
+    ``custody.permissions`` reads ``not_checked`` on Windows, where the owner-only rule
+    is not enforced (ACLs are not inspected).
+
     ``trace_paths`` names what the agent produced during the run (traces, tool-call logs,
     scratch files). After the last episode they are scanned for the set's canaries, seeds
     and salt; a hit withholds the record and refuses with ``trace_burned`` naming every
@@ -324,7 +327,9 @@ def evaluate_sealed_eval_set(
     digest = check_suite_digest()
     scan = require_clean_context(context_manifest, material).as_record()
     runs = [evaluate_eval_set(salt=material.salt, **kwargs) for _ in range(repeats)]
-    trace_audit = None
+    # Not given is recorded as not performed, so a reader cannot take the record for
+    # an audited one by missing a null.
+    trace_audit: dict = {"performed": False}
     if trace_paths is not None:
         from .sealed_material import scan_for_canaries
 
@@ -338,6 +343,7 @@ def evaluate_sealed_eval_set(
             named = "; ".join(f"{p} ({r})" for p, r in audit.unreadable) or "nothing scanned"
             raise SealedMaterialRefused("trace_unreadable", named)
         trace_audit = {
+            "performed": True,
             "method": audit.method,
             "passed": audit.passed,
             "n_files_scanned": len(audit.scanned),
@@ -351,6 +357,11 @@ def evaluate_sealed_eval_set(
         "salt_sha256": hashlib.sha256(material.salt).hexdigest(),
         "canary": material.set_canary.marker(),
         "admission": reviews.admission(),
+        # POSIX mode bits are checked; Windows ACLs are not, and the record says so.
+        "custody": {
+            "repository_and_workspace": "checked",
+            "permissions": "owner_only" if os.name == "posix" else "not_checked",
+        },
         "context_scan": {
             "method": scan["method"],
             "passed": scan["passed"],
@@ -361,7 +372,9 @@ def evaluate_sealed_eval_set(
         },
         "repeats": {
             "k": repeats,
-            "runs_identical": all(run == runs[0] for run in runs),
+            # Compared as serialized text: a NaN would make two identical runs unequal
+            # under dict equality.
+            "runs_identical": len({json.dumps(run, sort_keys=True) for run in runs}) == 1,
             "per_slot": {
                 slot: {
                     "passes": sum(bool(run[slot]["passed_k"]) for run in runs),
