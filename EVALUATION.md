@@ -93,6 +93,25 @@ source and fails when one has no row, when a row names nothing, or when a used v
 disagrees with the code. Calm's parameters live in the pinned SharpeBench simulator, so its
 card is tied to that pin and must be revisited when the pin moves.
 
+### Realism controls and fit labels
+
+`realism_controls(panel, tier=...)` scores a panel and three known-wrong markets built from
+it on every stylized fact: IID Gaussian at each series' own moments (`gaussian`), IID
+Gaussian at one pooled standard deviation (`flat_volatility`), and each series independently
+permuted (`shuffled`). It reports each control's 5th, 50th and 95th percentiles and whether
+the panel's value exceeds that 95th percentile; an undefined fact on either side reads
+`None`, never a pass. `fit_labels(tier)` marks each fact `fitted` or `out_of_fit`: for
+`martingale_v1`, excess kurtosis and `|r|` autocorrelation were fitted, so only the other
+four facts can show something the fit was not tuned to. `certify_realism` is unchanged.
+
+On 32 seeds from 90000, disjoint from every fit, report, stress and study band,
+`martingale_v1`'s `|r|` autocorrelation exceeds the shuffled control's 95th percentile on 30
+panels and its kurtosis exceeds the Gaussian control's on 32. Kurtosis beats the shuffled
+control on 1, as it must, since a shuffle keeps the marginal. The out-of-fit Zumbach
+asymmetry beats no control on more than 1 panel. These seeds are held out from the fit but
+synthetic: the repository holds no real tape the fit did not see, so validation on real
+held-out windows is outside what this check shows and remains a scope disclosure.
+
 ### Calibration record
 
 `studies/generator-calibration/` holds the protocol, frozen in a commit before any candidate
