@@ -58,10 +58,13 @@ use crate::leaderboard_ci::check_sharpe_defined;
 /// `rolling_min_sharpe` and `rolling_frac_positive` are absent; and `passed_k` and
 /// `rank_eligible` are false, because a run with no Sharpe ratio clears no per-run PSR
 /// bar. A `deflation_error` or `deflation_refusal` the kernel recorded itself is kept,
-/// since it names the input the kernel refused first. Every other field is the kernel's, and a track with a Sharpe
-/// ratio is returned exactly as the kernel scored it.
+/// since it names the input the kernel refused first, and `passed_k` and `rank_eligible`
+/// are false beside it for the same reason: SharpeBench `=0.29.0` can refuse a track's
+/// shape in `deflation_refusal` and still report `passed_k` true. Every other field is
+/// the kernel's, and a track with a Sharpe ratio is returned exactly as the kernel
+/// scored it.
 ///
-/// Under the `=0.28.0` pin the first condition never holds: the kernel refuses every
+/// Under the `=0.28.0` and `=0.29.0` pins the first condition never holds: the kernel refuses every
 /// track [`check_sharpe_defined`] refuses, before this function is asked, and writes the
 /// same reason into the same fields, so what this function returns is the kernel's own
 /// score for every input. The tests below still assert the withheld shape rather than
@@ -87,7 +90,18 @@ pub fn score_returns(returns: Vec<f64>, n_trials: u32, periods_per_year: f64) ->
         &submission,
         &ScoreConfig::for_periods_per_year(periods_per_year),
     );
-    if let (Some(refusal), false) = (refusal, kernel_withheld_deflation(&score)) {
+    if kernel_withheld_deflation(&score) {
+        // The kernel withheld the deflated Sharpe itself. SharpeBench `=0.29.0` can
+        // record a `deflation_refusal` (a track with no observed loss, or one whose
+        // dispersion is a perturbation around a level) while leaving `passed_k` true,
+        // which let a flat track with one tiny positive bar clear pass^k on every
+        // grader that reads the flag. A run with no Sharpe ratio clears no per-run PSR
+        // bar, whoever refused it, so the reason stays the kernel's and the gates close.
+        score.passed_k = false;
+        score.rank_eligible = false;
+        return score;
+    }
+    if let Some(refusal) = refusal {
         score.deflation_error = Some(refusal.to_string());
         score.deflated_sharpe = 0.0;
         score.psr = 0.0;
@@ -104,11 +118,15 @@ pub fn score_returns(returns: Vec<f64>, n_trials: u32, periods_per_year: f64) ->
         score.passed_k = false;
         score.rank_eligible = false;
     }
+    if kernel_withheld_score(&score) {
+        score.passed_k = false;
+        score.rank_eligible = false;
+    }
     score
 }
 
 /// Whether the kernel itself withheld the deflated Sharpe: a `deflation_error`, or a
-/// `deflation_refusal` (SharpeBench after `0.28.0` refuses a track for its shape there,
+/// `deflation_refusal` (SharpeBench `=0.29.0`, the pin, refuses a track for its shape there,
 /// a constant one included, instead of in `deflation_error`). Either names the input
 /// the kernel refused first, so Arena's boundary leaves the score as the kernel wrote
 /// it rather than stamping a second key beside the first.
@@ -117,11 +135,28 @@ pub fn score_returns(returns: Vec<f64>, n_trials: u32, periods_per_year: f64) ->
 /// `CompositeScore` has no such field; on a kernel that does not emit it the key is
 /// absent and only `deflation_error` decides.
 fn kernel_withheld_deflation(score: &CompositeScore) -> bool {
-    score.deflation_error.is_some()
-        || serde_json::to_value(score)
-            .ok()
-            .and_then(|json| json.get("deflation_refusal").cloned())
-            .is_some_and(|refusal| !refusal.is_null())
+    score.deflation_error.is_some() || serialized_key_present(score, "deflation_refusal")
+}
+
+/// Whether the serialized score carries a non-null `key`. A score that cannot be
+/// serialized counts as carrying it: the reader cannot show the key is absent, so the
+/// gates that depend on its absence stay closed.
+fn serialized_key_present(score: &CompositeScore, key: &str) -> bool {
+    match serde_json::to_value(score) {
+        Ok(json) => json.get(key).is_some_and(|value| !value.is_null()),
+        Err(_) => true,
+    }
+}
+
+/// Whether any key the Python helpers read as unavailability or refusal of the deflated
+/// Sharpe is set: the deflation keys above, `bootstrap_error` and `selection_error`.
+/// The pinned kernel already reports `passed_k` false beside the last two; closing the
+/// gate here makes that Arena's rule rather than a property of the pin.
+fn kernel_withheld_score(score: &CompositeScore) -> bool {
+    kernel_withheld_deflation(score)
+        || ["bootstrap_error", "selection_error"]
+            .iter()
+            .any(|key| serialized_key_present(score, key))
 }
 
 #[cfg(test)]
@@ -164,6 +199,8 @@ mod tests {
     /// a comparison against it isolates those fields from everything the kernel reports.
     fn withheld(mut score: CompositeScore, reason: &str) -> CompositeScore {
         if kernel_withheld_deflation(&score) {
+            score.passed_k = false;
+            score.rank_eligible = false;
             return score;
         }
         score.deflation_error = Some(reason.to_string());
@@ -324,12 +361,7 @@ mod tests {
             .map(|i| 0.001 + 0.02 * (i as f64 * 0.9 + 1.0).sin())
             .collect();
         let low_volatility: Vec<f64> = dispersed.iter().map(|r| r * 1e-9).collect();
-        let tiny: Vec<f64> = (0..250)
-            .map(|i| 0.001 + 1e-12 * ((i % 5) as f64 - 2.0))
-            .collect();
-        let mut sparse = vec![0.0; 120];
-        sparse[119] = 1e-9;
-        for track in [dispersed, low_volatility, tiny, sparse, vec![0.001]] {
+        for track in [dispersed, low_volatility, vec![0.001]] {
             let score = score_returns(track.clone(), 6, 252.0);
             let own = kernel(&track, 6);
             assert_eq!(
@@ -348,5 +380,38 @@ mod tests {
         assert!(
             low.deflation_error.is_none() && low.deflated_sharpe > 0.0 && low.deflated_sharpe < 1.0
         );
+    }
+    /// The shortcut tracks: no bar below zero, a level with a 1e-12 perturbation, and a
+    /// flat track with one 1e-9 bar. The pinned kernel refuses each in
+    /// `deflation_refusal` and still reports `passed_k` true. `score_returns` keeps the
+    /// kernel's reason and every other field, and closes `passed_k` and `rank_eligible`.
+    #[test]
+    fn a_kernel_refusal_clears_pass_k() {
+        let never_losing: Vec<f64> = (0..120)
+            .map(|i| 0.001 + 0.0005 * (i as f64).sin().abs())
+            .collect();
+        let tiny: Vec<f64> = (0..250)
+            .map(|i| 0.001 + 1e-12 * ((i % 5) as f64 - 2.0))
+            .collect();
+        let mut sparse = vec![0.0; 120];
+        sparse[119] = 1e-9;
+        for track in [never_losing, tiny, sparse] {
+            let own = kernel(&track, 6);
+            assert!(kernel_withheld_deflation(&own), "{track:?}");
+            assert!(
+                own.passed_k,
+                "the pinned kernel passes this track: {track:?}"
+            );
+            let score = score_returns(track.clone(), 6, 252.0);
+            assert!(!score.passed_k && !score.rank_eligible, "{track:?}");
+            let mut expected = own;
+            expected.passed_k = false;
+            expected.rank_eligible = false;
+            assert_eq!(
+                serde_json::to_string(&score).unwrap(),
+                serde_json::to_string(&expected).unwrap(),
+                "{track:?}"
+            );
+        }
     }
 }
