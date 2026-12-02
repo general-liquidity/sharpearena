@@ -12,6 +12,20 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ### Added
 
+- `sharpearena.suite_contamination`, the public-versus-sealed gap and the fresh-case
+  check, ported from SharpeBench's `sealed-gap` and `fresh-case-check` because the
+  pinned Bench `=0.29.0` predates them. `eval_set_gap` compares a candidate's
+  versions on the public eval slots and the salted sealed slots and reads
+  `fitting_to_suite` when, from the first version to the latest, the public score
+  rises and outruns the sealed one (an intersection-union of two one-sided z tests on
+  paired per-slot changes). `fresh_case_check` reads `old_cases_leaked_or_saturated`
+  on a significant drop from older to fresh cases within family. Under 30 case means,
+  a rounding-level standard error, one version, or power below 0.80 at the declared
+  effect read `no_power`, never clean; the eight-slot eval set alone is always
+  `no_power`. Inputs are refused with Bench's typed codes. The documents are not rank
+  inputs. `tests/test_suite_contamination.py` checks ten documents the Bench CLI wrote
+  (`tests/data/suite_contamination_parity.json`) to 1e-12. See
+  `docs/suite-contamination.md`.
 - py: adverse-selection fixture version 2 (`AdverseSelectionParams(fixture_version=2)`),
   the F6 scenario with its tells removed (rule L1). Version 1 lets a detector find the
   informed flow without reading it: fixed starts from the parameters, equal children,
