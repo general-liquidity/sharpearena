@@ -12,6 +12,14 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
 
 ### Added
 
+- py: `sharpearena.suite_digest` hashes the sealed suite: `SPEC_HASH`, the public eval
+  set, the sealed set's slots, seed derivation and schemas, the canary construction, the
+  case reviews and the governance owner, as one canonical-JSON document
+  (`sharpearena.sealed-suite-digest.v1`). The digest is pinned in
+  `_sealed_suite/suite-digest.json`; a test fails when the definition and the pin
+  disagree, and a sealed run refuses as `suite_digest_stale`. `SPEC_HASH` and its golden
+  bytes are unchanged.
+
 - py: `sharpearena.case_review` records a human review per sealed case (reviewer, date,
   decision, notes) in `_sealed_suite/case-reviews.json`, shipped with the package, and
   admits a case only on an `admit` by the owner named in `_sealed_suite/governance.json`
@@ -216,6 +224,11 @@ contract has stayed at `CONTRACT_VERSION` 1.0 throughout.
   `load_trace_strict`.
 
 ### Changed
+
+- py: a sealed run returns `sharpearena.sealed-eval-result.v2`, which names the suite
+  digest and the compiled engine's `spec_hash` it was scored on and carries the set's
+  canary marker line, the admission state of each case and a context-scan summary (no
+  paths, no values). v1 is no longer produced; no committed evidence held a v1 record.
 
 - py: `evaluate_sealed_eval_set` reads the salt only from a sealed-material file:
   `evaluate_sealed_eval_set(material_file=..., workspace=...)`. The file must lie outside
