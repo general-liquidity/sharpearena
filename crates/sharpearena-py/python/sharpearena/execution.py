@@ -32,6 +32,7 @@ through its own child orders before the window ends.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Optional, Sequence
 
 import numpy as np
@@ -47,7 +48,8 @@ class ExecutionEnv(gym.Env):
     The price path is deterministic given ``seed`` (a seeded driftless log-price walk), or
     supply ``price_path`` to pin an exact path. ``reset(seed=k)`` is reproducible and
     distinct seeds give distinct paths. ``forced_penalty`` is the fractional price haircut
-    applied to any remainder force-liquidated when the window closes.
+    applied to any remainder force-liquidated when the window closes; it must lie in
+    ``(0, 1)``, so unfinished work always costs something.
     """
 
     metadata = {"render_modes": []}
@@ -71,7 +73,16 @@ class ExecutionEnv(gym.Env):
         self._history_len = int(history_len)
         self._start_price = float(start_price)
         self._sigma = float(sigma)
-        self._forced_penalty = float(forced_penalty)
+        penalty = float(forced_penalty)
+        # The haircut is what makes leaving the order unfinished cost something. Zero
+        # would let a do-nothing policy liquidate at the closing price for free, a negative
+        # value would pay it a bonus, and NaN would turn every terminal reward into NaN, so
+        # each is refused rather than applied.
+        if not (math.isfinite(penalty) and 0.0 < penalty < 1.0):
+            raise ValueError(
+                f"forced_penalty must be a finite haircut in (0, 1), got {forced_penalty!r}"
+            )
+        self._forced_penalty = penalty
         self._fixed_path = (
             np.asarray(price_path, dtype=np.float64).reshape(-1)
             if price_path is not None
