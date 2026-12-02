@@ -192,6 +192,15 @@ attestation); evaluate; reveal the salt afterwards so anyone can recompute the s
 and replay the run. A revealed salt is spent. The public set and its
 `EVAL_SET_VERSION` are unchanged.
 
+`evaluate_sealed_eval_set(salt=salt, ...)` is the grading entry point for the hidden set.
+Unlike `evaluate_eval_set`, it has no public fallback: a missing salt (for example an unset
+environment variable read as `None`) is refused instead of grading the public set, and the
+result carries `salt_sha256` and never the salt. Before publishing anything a run produced,
+`scan_for_secrets(paths, [salt], extra_needles=[...derived seeds])` reads every file under
+the paths, gzip files decompressed, and looks for the salt raw, as hex, percent-encoded, as
+a JSON byte array and as standard or URL-safe base64 at each of its three alignments. A file
+it cannot read, a corrupt gzip file or an empty scan fails it.
+
 **The 16-byte floor is a length check, not an entropy measurement.** `SealedSalt::new`
 (and every surface that reaches it) refuses fewer than `MIN_SEALED_SALT_BYTES = 16`
 bytes, which rules out the short passphrase that would put the salt back inside an
