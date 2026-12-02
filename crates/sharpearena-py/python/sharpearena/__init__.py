@@ -160,8 +160,10 @@ from .eval_seeds import (
     EVAL_SET_VERSION,
     assert_no_regression,
     evaluate_eval_set,
+    evaluate_sealed_eval_set,
     sealed_eval_seeds,
 )
+from .secret_scan import SecretScanReport, scan_for_secrets, secret_forms
 from .execution import ExecutionEnv, execution_quality, immediate_policy, twap_policy
 from .execution_noise import ExecutionNoiseWrapper, validate_execution_noise
 from .failure_taxonomy import (
@@ -623,6 +625,10 @@ __all__ = [
     "scenario_fingerprint",
     "EVAL_SEEDS",
     "evaluate_eval_set",
+    "evaluate_sealed_eval_set",
+    "scan_for_secrets",
+    "secret_forms",
+    "SecretScanReport",
     "assert_no_regression",
     "EVAL_SET_VERSION",
     "sealed_eval_seeds",

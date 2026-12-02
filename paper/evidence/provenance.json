@@ -220,7 +220,7 @@
     }
   ],
   "digest_convention": "sha256 over file bytes with CRLF collapsed to LF; files containing a NUL byte are hashed verbatim",
-  "generated_at_head": "ccb3949604b2698ea1cd5acc3f6be91d83b46a86",
+  "generated_at_head": "fac027ef20d5c9005d5936c323f4d80f6f7a61be",
   "generated_at_head_dirty": false,
   "model_artifact_scope": [
     "paper/evidence/model-artifacts/*.json"
@@ -270,7 +270,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/__init__.py",
-      "sha256": "8765f83f8f114e86dfbe47ac377985ce7bd61852cf7dab4a96c40d53c8bf9d9a"
+      "sha256": "f8788a4bd76b763b86b320ef3baf58b8ca9ad27ff8643d9b7f4225328e72f5d1"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/_action_validation.py",
@@ -366,7 +366,7 @@
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/eval_seeds.py",
-      "sha256": "9f0c75c153ef107950a62c23a3438dbfcba98e5187fd3047a48465c6d5c8b64d"
+      "sha256": "1640952a9a33753421fb5324cdb7210a2d8014cd437f1ceb14e800c3258fad6b"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/event_contract.py",
@@ -565,6 +565,10 @@
       "sha256": "28ea15f7523ee9b24a5e356a862af6e4f370655a796c4bd621ac4812ba9e487c"
     },
     {
+      "path": "crates/sharpearena-py/python/sharpearena/secret_scan.py",
+      "sha256": "8610f90bd656df37e8a5c85d9137c52fd2d80fec710edc11c17f31fbf7c6ba95"
+    },
+    {
       "path": "crates/sharpearena-py/python/sharpearena/spaces.py",
       "sha256": "0ea0850797115dcc2b589f80e5711722e0c6a0aeae7e668a0766aa92a4195d83"
     },
@@ -579,10 +583,6 @@
     {
       "path": "crates/sharpearena-py/python/sharpearena/strategy_generation.py",
       "sha256": "166c872cfb52c9d8780d14328c46388d61280c0376c357c26e5b8024bc3ff0b2"
-    },
-    {
-      "path": "crates/sharpearena-py/python/sharpearena/suite_contamination.py",
-      "sha256": "6b8ad74202f6a540b2dd039b9130b84de0bfa995dd31100d1284b054136a2d2b"
     },
     {
       "path": "crates/sharpearena-py/python/sharpearena/torchrl_env.py",
@@ -1090,6 +1090,6 @@
     "paper/refs.bib"
   ],
   "source_snapshot_scope_note": "Globs are expanded from the repository root; any path with a component in source_snapshot_excludes is skipped, so build outputs and virtual environments are not part of the source snapshot.",
-  "source_snapshot_sha256": "64ea1a6e541ab1aede038f20889d8d97627d7b07287f9b3b45461342468720d5",
+  "source_snapshot_sha256": "0706f8f6dede7796d9e34f48a04e672bef2db599d6a786df12c43ccb92cab338",
   "validator": "paper/src/check-provenance.py"
 }
